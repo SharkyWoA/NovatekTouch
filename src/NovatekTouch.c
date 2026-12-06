@@ -140,6 +140,14 @@ typedef struct _NVT_DEV_EXT {
     KDPC           irq_dpc;
     KEVENT         input_ev;
     PVOID          input_thread;
+    KEVENT         idle_stop_ev;
+    PVOID          idle_thread;
+    KEVENT         spi_gate;
+    volatile LONGLONG last_contact_perf;
+    volatile LONG  active_contact;
+    volatile LONG  dozed;
+    volatile ULONG idle_doze_count;
+    BOOLEAN        touch_seen;
     HID_READ_SLOT  read;
     volatile ULONG work_pending;
     struct nvt_bus  bus;
@@ -361,6 +369,16 @@ static void nvt_append_hex32(char *dst, size_t *pos, size_t cap, uint32_t v) {
     }
 }
 
+static BOOLEAN NvtHasHeldContacts(NVT_DEV_EXT *ext) {
+    if (!ext->core)
+        return FALSE;
+    for (unsigned s = 0; s < NVT_SLOTS; ++s) {
+        if (ext->core->slots[s].active)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 static VOID NvtReadFrame(NVT_DEV_EXT *ext) {
     uint8_t peek[NVT_THP_PEEK_LEN];
     if (nvt_peek_frame_header(&ext->chip, peek) != 0) {
@@ -391,6 +409,7 @@ static VOID NvtReadFrame(NVT_DEV_EXT *ext) {
     if (!nvt_frame_header_valid(ext->frame_buf)) return;
     ext->consec_err = 0U;
     ext->last_counter = cnt;
+    ext->dozed = FALSE; /* any frame means the controller is awake */
     __atomic_fetch_add(&ext->frame_count, 1U, __ATOMIC_RELAXED);
 
     /* Match xiaomi-sheng-thp: drop non-2/4 frames and 0x1d stylus-header frames */
@@ -468,6 +487,17 @@ static VOID NvtReadFrame(NVT_DEV_EXT *ext) {
         ext->diag_frames++;
     }
     if (n < 0) return;
+    {
+        LARGE_INTEGER now = KeQueryPerformanceCounter(NULL);
+        if (n > 0 || NvtHasHeldContacts(ext)) {
+            ext->active_contact = 1;
+            ext->last_contact_perf = now.QuadPart;
+            if (n > 0)
+                ext->touch_seen = TRUE;
+        } else {
+            ext->active_contact = 0;
+        }
+    }
     if (n > (int)NVT_MAX_REPORT_CONTACTS) n = (int)NVT_MAX_REPORT_CONTACTS;
 
     /* Build WHLK-compliant parallel report: active contacts (Tip=1) + lifted previous contacts (Tip=0) */
@@ -708,8 +738,48 @@ static VOID NTAPI NvtInputThread(PVOID Context) {
                 __atomic_load_n(&ext->release_pending, __ATOMIC_ACQUIRE) ||
                 __atomic_load_n(&ext->resume_pending, __ATOMIC_ACQUIRE) ||
                 __atomic_load_n(&ext->wd_pending, __ATOMIC_ACQUIRE))) {
+            /* Serialize SPI with the idle-doze thread.  This is the only
+             * upstream input-path change: a gate wait/set around one batch. */
+            (void)KeWaitForSingleObject(&ext->spi_gate, Executive, KernelMode, FALSE, NULL);
             NvtProcessPending(ext);
+            KeSetEvent(&ext->spi_gate, 0, FALSE);
         }
+    }
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+/* Independent idle-doze worker.  The input thread only publishes the
+ * `active_contact`/`last_contact_perf` snapshot; this thread issues the
+ * doze command so a 35/20 ms command never blocks touch processing. */
+static VOID NTAPI NvtIdleThread(PVOID Context) {
+    NVT_DEV_EXT *ext = (NVT_DEV_EXT *)Context;
+    LARGE_INTEGER interval;
+    interval.QuadPart = -1000000LL; /* 100 ms */
+    while (__atomic_load_n(&ext->stopping, __ATOMIC_ACQUIRE) == 0) {
+        NTSTATUS wt = KeWaitForSingleObject(&ext->idle_stop_ev, Executive, KernelMode, FALSE, &interval);
+        if (wt == STATUS_SUCCESS || __atomic_load_n(&ext->stopping, __ATOMIC_ACQUIRE) != 0)
+            break;
+        if (__atomic_load_n(&ext->in_d3, __ATOMIC_ACQUIRE) ||
+            !ext->touch_seen || ext->active_contact || ext->dozed)
+            continue;
+
+        LARGE_INTEGER freq;
+        LARGE_INTEGER now = KeQueryPerformanceCounter(&freq);
+        if (ext->last_contact_perf == 0 ||
+            now.QuadPart - ext->last_contact_perf < freq.QuadPart)
+            continue;
+
+        (void)KeWaitForSingleObject(&ext->spi_gate, Executive, KernelMode, FALSE, NULL);
+        if (__atomic_load_n(&ext->stopping, __ATOMIC_ACQUIRE) == 0 &&
+            __atomic_load_n(&ext->in_d3, __ATOMIC_ACQUIRE) == 0 &&
+            !ext->active_contact && !ext->dozed && ext->touch_seen) {
+            if (nvt_set_custom_cmd(&ext->chip, 0x01, 0x02) == 0) {
+                ext->dozed = TRUE;
+                ext->idle_doze_count++;
+                ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log", "NvtIdleDoze: cmd 0x01 0x02 OK\r\n");
+            }
+        }
+        KeSetEvent(&ext->spi_gate, 0, FALSE);
     }
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
@@ -876,10 +946,17 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
         ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log", "NvtStart: FAIL load_firmware\r\n");
         return status;
     }
-    ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log", "NvtStart v2.3.0.0: OK dedicated-input-thread + floor10 + per-axis-1Euro-rev-reset + WHLK-mm\r\n");
+    ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log", "NvtStart v2.3.0.0: OK dedicated-input-thread + floor10 + per-axis-1Euro-rev-reset + WHLK-mm + idle-doze-min\r\n");
 
     KeInitializeDpc(&ext->irq_dpc, NvtIrqDpc, Dev);
     KeInitializeEvent(&ext->input_ev, SynchronizationEvent, FALSE);
+    KeInitializeEvent(&ext->idle_stop_ev, NotificationEvent, FALSE);
+    KeInitializeEvent(&ext->spi_gate, SynchronizationEvent, TRUE);
+    ext->active_contact = 0;
+    ext->dozed = 0;
+    ext->last_contact_perf = 0;
+    ext->touch_seen = FALSE;
+    ext->idle_doze_count = 0;
     __atomic_store_n(&ext->stopping, 0, __ATOMIC_RELEASE);
     {
         HANDLE ith = NULL;
@@ -888,6 +965,14 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
             return STATUS_INSUFFICIENT_RESOURCES;
         (void)ObReferenceObjectByHandle(ith, 0x001FFFFFUL, NULL, KernelMode, &ext->input_thread, NULL);
         ZwClose(ith);
+    }
+    {
+        HANDLE idh = NULL;
+        NTSTATUS idst = PsCreateSystemThread(&idh, 0x001FFFFFUL, NULL, NULL, NULL, NvtIdleThread, ext);
+        if (!NT_SUCCESS(idst) || !idh)
+            return STATUS_INSUFFICIENT_RESOURCES;
+        (void)ObReferenceObjectByHandle(idh, 0x001FFFFFUL, NULL, KernelMode, &ext->idle_thread, NULL);
+        ZwClose(idh);
     }
 
     IO_CONNECT_INTERRUPT_PARAMETERS connection = {0};
@@ -944,6 +1029,12 @@ static VOID NvtStop(NVT_DEV_EXT *ext) {
     }
     KeRemoveQueueDpc(&ext->irq_dpc);
     KeFlushQueuedDpcs();
+    if (ext->idle_thread) {
+        KeSetEvent(&ext->idle_stop_ev, 0, FALSE);
+        (void)KeWaitForSingleObject(ext->idle_thread, Executive, KernelMode, FALSE, NULL);
+        ObDereferenceObject(ext->idle_thread);
+        ext->idle_thread = NULL;
+    }
     if (ext->input_thread) {
         KeSetEvent(&ext->input_ev, 0, FALSE);
         (void)KeWaitForSingleObject(ext->input_thread, Executive, KernelMode, FALSE, NULL);
