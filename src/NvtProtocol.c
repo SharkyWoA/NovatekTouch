@@ -342,14 +342,45 @@ int nvt_set_doze_delay(struct nvt_chip *c, uint16_t value) {
     uint8_t b[2]={(uint8_t)value,(uint8_t)(value>>8)};
     return nvt_write(c,NVT_DOZE_DELAY_ADDR,b,sizeof b);
 }
+// The waveform selector (7b) is a separate mailbox operation, not a BF subcommand.
+static int apply_pen_mode(struct nvt_chip *c, enum nvt_pen_mode mode) {
+    int r = nvt_set_custom_cmd(c, 0x04, mode != NVT_PEN_OFF);
+    if (r || mode == NVT_PEN_OFF) return r;
+    const uint32_t addr = c->map->event_buf + NVT_EVENT_HOST_CMD;
+    const uint8_t select[2] = {0x7b, (uint8_t)mode};
+    for (unsigned i = 0; i < 10; ++i) {
+        uint8_t ack;
+        if ((r = nvt_write(c, addr, select, sizeof select))) return r;
+        delay(c, 10);
+        if ((r = nvt_read(c, addr, &ack, 1))) return r;
+        if (ack == 0) return 0;
+    }
+    return NVT_ERR_TIMEOUT;
+}
+
+int nvt_set_pen_mode(struct nvt_chip *c, enum nvt_pen_mode mode) {
+    if (mode != NVT_PEN_OFF && mode != NVT_PEN_M80P && mode != NVT_PEN_P81C)
+        return NVT_ERR_PARAM;
+    int r = apply_pen_mode(c, mode);
+    if (!r) c->pen_mode = mode;
+    else {
+        // Stage one may already have succeeded. Do not leave an unacknowledged
+        // profile selected. A later scan restart also retries finger-only mode.
+        c->pen_mode = NVT_PEN_OFF;
+        if (mode != NVT_PEN_OFF) (void)apply_pen_mode(c, NVT_PEN_OFF);
+    }
+    return r;
+}
 int nvt_start_scanning(struct nvt_chip *c, struct nvt_fw_info *info) {
     int r=nvt_get_fw_info(c,info);                 // a bad info block is reported but does not stop the sequence
     int info_err=r;
     if (r==NVT_ERR_BUS) return r;
-    (void)nvt_set_custom_cmd(c,0x04,0x00);               // ensure finger THP matrix mode (disable 0x1d stylus frames)
+    if (c->pen_mode == NVT_PEN_OFF)
+        (void)nvt_set_custom_cmd(c,0x04,0x00);           // preserve legacy finger-only startup
     if ((r=nvt_set_custom_cmd(c,0x19,0x00))) return r;   // idle baseline update
     if ((r=nvt_set_doze_delay(c,120))) return r;
     if ((r=nvt_set_custom_cmd(c,0x01,0x02))) return r;   // doze mode
+    if (c->pen_mode != NVT_PEN_OFF && (r = nvt_set_pen_mode(c, c->pen_mode))) return r;
     return info_err;
 }
 int nvt_peek_valid(const uint8_t *h) {

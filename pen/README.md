@@ -1,8 +1,9 @@
 # Active pen port (work in progress)
 
-This directory is user-mode code, **not** an installable pen driver. Do not
+This directory builds the user-mode decoder/probe and protocol tests; it is
+**not** an installable pen driver. Do not
 compile the floating-point decoder into the existing kernel minidriver.
-The touch HID collection, kernel driver and scan mode are unchanged so far.
+The existing touch HID collection and the default finger-only scan mode are unchanged.
 
 - `ShengPen.hpp`: decode transport-validated NT36532E stylus frames into
   screen coordinates and tilt. Distinguishes ordinary finger frames, pen out
@@ -11,8 +12,14 @@ The touch HID collection, kernel driver and scan mode are unchanged so far.
   in report 5 on a Focus Pen (`0022:4d80`) or Pro (`0022:5081`). With no
   arguments it only enumerates; `--listen` prints pressure samples until
   disconnected or interrupted. No pairing, keyboard reading, or input injection.
+- `../src/NvtProtocol.c` now implements selecting Off/M80p/P81c, bounded
+  firmware acknowledgement, rollback on error, and restoring the selected
+  profile after scan restart. The control sequence follows protocol facts from
+  `ianchb/sm8550-mainline` commit `dad79b2aad08bfda4c18be5e1252d493ca58c5f7`,
+  `drivers/input/touchscreen/nt36532e/nt36xxx.c`. The SPI mailbox tests use
+  a simulated controller; they do not enable scanning on a real device.
 - The two transports are not yet connected to a Windows pen input collection.
-  Remaining work includes controller mode/lifecycle, authenticated frame
+  Remaining work includes selecting the mode from a live device session, authenticated frame
   transport, pairing/pressure timing and release handling, installation and
   real pen/finger coexistence tests. Coordinate tests are synthetic.
 

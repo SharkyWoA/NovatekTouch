@@ -36,7 +36,10 @@ struct nvt_map {
     struct nvt_reg enb_casc;
 };
 
+enum nvt_pen_mode { NVT_PEN_OFF = 0, NVT_PEN_M80P = 1, NVT_PEN_P81C = 3 };
+
 struct nvt_chip {
+    enum nvt_pen_mode pen_mode;       // last successfully selected profile; zero-init retains finger-only mode
     const struct nvt_bus *bus;
     uint8_t *scratch;                 // transmit buffer: caller supplied, at least NVT_TRANSFER_LEN + 8 bytes
     uint8_t *rxbuf;                   // receive buffer: caller supplied, at least NVT_READ_MAX + 2 bytes
@@ -114,6 +117,9 @@ int nvt_get_fw_info(struct nvt_chip *c, struct nvt_fw_info *info);
 // Host command {0xbf, cmd, 0, lo, hi} at the event buffer; the firmware clears the first byte when it has taken it.
 int nvt_set_custom_cmd(struct nvt_chip *c, uint8_t cmd, uint16_t value);
 int nvt_set_doze_delay(struct nvt_chip *c, uint16_t value);
+// Call only from the serialized controller worker (not an ISR or dispatch thread).
+// An enabled profile is restored after startup/recovery reconfigures doze mode.
+int nvt_set_pen_mode(struct nvt_chip *c, enum nvt_pen_mode mode);
 int nvt_start_scanning(struct nvt_chip *c, struct nvt_fw_info *info);
 // Header integrity of a THP frame: the CRC/marker words at header+4/+8 and their complements at +12/+16.
 int nvt_frame_header_valid(const uint8_t *frame);
