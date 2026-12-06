@@ -144,6 +144,7 @@ typedef struct _NVT_DEV_EXT {
     PVOID          idle_thread;
     KEVENT         spi_gate;
     volatile LONGLONG last_contact_perf;
+    volatile LONGLONG last_frame_perf;
     volatile LONG  active_contact;
     volatile LONG  dozed;
     volatile ULONG idle_doze_count;
@@ -409,7 +410,22 @@ static VOID NvtReadFrame(NVT_DEV_EXT *ext) {
     if (!nvt_frame_header_valid(ext->frame_buf)) return;
     ext->consec_err = 0U;
     ext->last_counter = cnt;
-    ext->dozed = FALSE; /* any frame means the controller is awake */
+    /* Doze-mode heartbeat frames arrive about once per doze period (~1.2 s).
+     * Treating every frame as "controller awake" made the idle thread re-send
+     * the ~55 ms doze command after each heartbeat (~0.7 cmd/s forever).  Only
+     * a back-to-back frame burst (or a real contact, below) means the
+     * controller actually left doze. */
+    {
+        LARGE_INTEGER fnow = KeQueryPerformanceCounter(NULL);
+        LONGLONG prev_frame = ext->last_frame_perf;
+        ext->last_frame_perf = fnow.QuadPart;
+        if (__atomic_load_n(&ext->dozed, __ATOMIC_ACQUIRE) != 0) {
+            LARGE_INTEGER fq;
+            (void)KeQueryPerformanceCounter(&fq);
+            if (prev_frame != 0 && fnow.QuadPart - prev_frame < fq.QuadPart / 2)
+                ext->dozed = FALSE;
+        }
+    }
     __atomic_fetch_add(&ext->frame_count, 1U, __ATOMIC_RELAXED);
 
     /* Match xiaomi-sheng-thp: drop non-2/4 frames and 0x1d stylus-header frames */
@@ -492,6 +508,7 @@ static VOID NvtReadFrame(NVT_DEV_EXT *ext) {
         if (n > 0 || NvtHasHeldContacts(ext)) {
             ext->active_contact = 1;
             ext->last_contact_perf = now.QuadPart;
+            ext->dozed = FALSE; /* a real contact means the controller is awake */
             if (n > 0)
                 ext->touch_seen = TRUE;
         } else {
@@ -618,6 +635,8 @@ static void nvt_recover_chip(NVT_DEV_EXT *ext, const char *tag) {
     }
     ext->last_counter = UINT32_MAX;
     ext->consec_err = 0U;
+    ext->dozed = FALSE; /* recovery may have re-armed scanning: let idle re-doze */
+    ext->last_frame_perf = 0;
     if (ext->tlmm_va && !__atomic_load_n(&ext->in_d3, __ATOMIC_ACQUIRE)) {
         uint32_t icfg = mmio_read32(ext->tlmm_va, TLMM_GPIO_INTR_CFG(SHENG_GPIO_TOUCH_IRQ));
         if ((icfg & 0xFFU) != 0x77U || !ok) {
@@ -955,6 +974,7 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
     ext->active_contact = 0;
     ext->dozed = 0;
     ext->last_contact_perf = 0;
+    ext->last_frame_perf = 0;
     ext->touch_seen = FALSE;
     ext->idle_doze_count = 0;
     __atomic_store_n(&ext->stopping, 0, __ATOMIC_RELEASE);
