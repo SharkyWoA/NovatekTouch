@@ -11,7 +11,6 @@ static void irq_clear(struct geni_spi *s) {
     wr(s, SE_GENI_S_IRQ_CLEAR, 0xffffffffu);
     wr(s, SE_DMA_TX_IRQ_CLR, 0xffffffffu);
     wr(s, SE_DMA_RX_IRQ_CLR, 0xffffffffu);
-    wr(s, SE_IRQ_EN, 0xffffffffu);
 }
 
 // FIFO words hold fifo_width_bits/8 packed bytes at 8 bits per word.
@@ -79,13 +78,13 @@ int geni_spi_init(struct geni_spi *s) {
         return GENI_ERR_PARAM;
     if (s->info.fifo_disabled && !s->allow_fifo_disabled && !s->use_dma) return GENI_ERR_NOTSUP;   // GPI DMA path not implemented
     if (s->info.tx_fifo_depth < 4 || s->info.fifo_width_bits != 32) return GENI_ERR_NODEV;
-    // geni_se_init
+    // Keep the interrupt output masked until the engine is configured.
+    wr(s, SE_IRQ_EN, 0);
     irq_clear(s);
     rmw_set(s, SE_GENI_CGC_CTRL, GENI_DEFAULT_CGC_EN);
     rmw_set(s, SE_DMA_GENERAL_CFG, GENI_AHB_SEC_SLV_CGC_ON | GENI_DMA_AHB_SLV_CGC_ON | GENI_DMA_TX_CGC_ON | GENI_DMA_RX_CGC_ON);
     wr(s, GENI_OUTPUT_CTRL, GENI_DEFAULT_IO_OUTPUT_CTRL);
     wr(s, GENI_FORCE_DEFAULT_REG, GENI_FORCE_DEFAULT);
-    rmw_set(s, SE_IRQ_EN, GENI_IRQ_M | GENI_IRQ_S | GENI_IRQ_DMA_TX | GENI_IRQ_DMA_RX);
     wr(s, SE_GENI_DMA_MODE_EN, rd(s, SE_GENI_DMA_MODE_EN) & ~GENI_DMA_MODE_EN);
     wr(s, SE_GSI_EVENT_EN, 0);
     wr(s, SE_GENI_RX_WATERMARK_REG, s->info.tx_fifo_depth - 3);
@@ -116,7 +115,8 @@ int geni_spi_init(struct geni_spi *s) {
         wr(s, SE_GENI_M_IRQ_EN, rd(s, SE_GENI_M_IRQ_EN) & ~(GENI_M_CMD_DONE | GENI_M_TX_FIFO_WATERMARK | GENI_M_RX_FIFO_WATERMARK | GENI_M_RX_FIFO_LAST));
         wr(s, SE_GENI_DMA_MODE_EN, rd(s, SE_GENI_DMA_MODE_EN) | GENI_DMA_MODE_EN);
     }
-    if (s->poll_only == 1) wr(s, SE_IRQ_EN, 0);     // status registers stay pollable; no unhandled interrupt reaches the GIC
+    if (!s->poll_only)
+        wr(s, SE_IRQ_EN, GENI_IRQ_M | GENI_IRQ_S | GENI_IRQ_DMA_TX | GENI_IRQ_DMA_RX);
     return 0;
 }
 
@@ -218,18 +218,12 @@ static void recover(struct geni_spi *s) {
 
 void geni_spi_set_irq_mode(struct geni_spi *s, int enable) {
     if (!s || !s->se.wr) return;
+    wr(s, SE_IRQ_EN, 0);
     __atomic_store_n(&s->irq_active, 0U, __ATOMIC_RELEASE);
-    if (enable) {
-        s->poll_only = 0;
-        irq_clear(s);
-    } else {
-        s->poll_only = 1;
-        wr(s, SE_IRQ_EN, 0);
-        wr(s, SE_GENI_M_IRQ_CLEAR, 0xffffffffu);
-        wr(s, SE_GENI_S_IRQ_CLEAR, 0xffffffffu);
-        wr(s, SE_DMA_TX_IRQ_CLR, 0xffffffffu);
-        wr(s, SE_DMA_RX_IRQ_CLR, 0xffffffffu);
-    }
+    irq_clear(s);
+    s->poll_only = !enable;
+    if (enable)
+        wr(s, SE_IRQ_EN, GENI_IRQ_M | GENI_IRQ_S | GENI_IRQ_DMA_TX | GENI_IRQ_DMA_RX);
     if (s->se.rd) (void)rd(s, SE_GENI_M_IRQ_STATUS);
 }
 
@@ -361,12 +355,11 @@ static int transfer_dma(struct geni_spi *s, const uint8_t *tx, uint8_t *rx, size
                 }
                 if (s->se.delay_us) s->se.delay_us(s->se.ctx, 1);
             }
-            if (status != 0) status = 0;
         } else {
             status = (wr_rc == GENI_ERR_TIMEOUT) ? GENI_ERR_TIMEOUT : GENI_ERR_IO;
         }
     } else {
-        /* Fallback polled path (used only during early boot FW load or if ACPI omits QUP1 SE4 IRQ).
+        /* Poll during firmware load, when no IRQ is available, or after IRQ completion fails.
          * Yield CPU during bulk wire time on large DMA transfers so we never busy-spin a core. */
         if (s->sleep_us && len >= 1024U && s->cur_speed_hz >= 1000000U) {
             unsigned wire_us = (unsigned)(((uint64_t)len * 8000000ULL) / s->cur_speed_hz);
@@ -408,9 +401,14 @@ static int transfer_dma(struct geni_spi *s, const uint8_t *tx, uint8_t *rx, size
     s->snap_dma_rxin = rd(s, SE_DMA_RX_LEN_IN);
     s->snap_irq = rd(s, SE_GENI_M_IRQ_STATUS);
     s->snap_status = rd(s, SE_GENI_STATUS);
+    s->snap_irq_en = rd(s, SE_IRQ_EN);
+    s->snap_tx_irq_en = rd(s, SE_DMA_TX_IRQ_EN);
+    s->snap_rx_irq_en = rd(s, SE_DMA_RX_IRQ_EN);
     s->snap_txfs = rd(s, SE_GENI_TX_FIFO_STATUS);
     s->snap_rxfs = rd(s, SE_GENI_RX_FIFO_STATUS);
     s->snap_valid = 1;
+    if (use_irq)
+        geni_spi_set_irq_mode(s, 0);
     recover(s);
     wr(s, SE_DMA_TX_FSM_RST, 1);
     wr(s, SE_DMA_RX_FSM_RST, 1);

@@ -33,6 +33,9 @@
 #define NVT_REPORT_ID_THQA      0x03U
 #define IO_KEYBOARD_INCREMENT   6
 #define NVT_MAX_REPORT_CONTACTS 10U
+#define NVT_SPI4_INTID          389U /* DT GIC_SPI 357 + 32 */
+#define GICD_IROUTER            0x6000U
+#define GIC_MPIDR_AFFINITY_MASK  0x000000FF00FFFFFFULL
 
 #pragma pack(push, 1)
 typedef struct _NVT_HID_CONTACT {
@@ -147,6 +150,8 @@ typedef struct _NVT_DEV_EXT {
     HID_READ_SLOT  read;
     volatile ULONG work_pending;
     volatile ULONG spi_irq_count;
+    volatile ULONG spi_dpc_count;
+    SM8550_GIC_SPI_INFO spi_timeout_gic;
     struct nvt_bus  bus;
     struct nvt_chip chip;
     struct nvt_fw_info fw_info;
@@ -201,9 +206,21 @@ static void nvt_win_delay_us(void *ctx, unsigned us) {
     KeStallExecutionProcessor(us);
 }
 
+static void nvt_log_spi_fallback(NVT_DEV_EXT *ext, int status);
+static void nvt_log_spi_reroute(NVT_DEV_EXT *ext, uint64_t target);
+
 static int nvt_win_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len) {
     NVT_DEV_EXT *ext = (NVT_DEV_EXT *)ctx;
-    return geni_spi_transfer(&ext->spi, tx, rx, len, 0) == 0 ? 0 : NVT_ERR_BUS;
+    int status = geni_spi_transfer(&ext->spi, tx, rx, len, 0);
+    if (status != 0 && ext->spi.poll_only && ext->spi_irq_obj) {
+        IO_DISCONNECT_INTERRUPT_PARAMETERS connection = { CONNECT_FULLY_SPECIFIED, { ext->spi_irq_obj } };
+        IoDisconnectInterruptEx(&connection);
+        ext->spi_irq_obj = NULL;
+        KeRemoveQueueDpc(&ext->spi_dpc);
+        KeFlushQueuedDpcs();
+        nvt_log_spi_fallback(ext, status);
+    }
+    return status == 0 ? 0 : NVT_ERR_BUS;
 }
 
 static void nvt_win_delay_ms(void *ctx, unsigned ms) {
@@ -224,17 +241,45 @@ static void nvt_spi_irq_arm(void *ctx) {
     (void)KeWaitForSingleObject(&ext->spi_done_ev, Executive, KernelMode, FALSE, &zero);
 }
 
+static BOOLEAN nvt_spi_reroute_pending(NVT_DEV_EXT *ext, uint64_t *target) {
+    SM8550_GIC_SPI_INFO *irq = &ext->spi_timeout_gic;
+    if (!sm8550_gic_spi_info(ext->gicd_va, NVT_SPI4_INTID, irq) ||
+        !irq->en || !irq->pend || irq->act)
+        return FALSE;
+
+    uint64_t mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    *target = mpidr & GIC_MPIDR_AFFINITY_MASK;
+    if (*target == irq->irouter)
+        return FALSE;
+
+    /* Preserve the pending completion and move only the dedicated SPI4 IRQ. */
+    uint32_t offset = GICD_IROUTER + NVT_SPI4_INTID * 8U;
+    mmio_write32(ext->gicd_va, offset + 4U, (uint32_t)(*target >> 32));
+    mmio_write32(ext->gicd_va, offset, (uint32_t)*target);
+    (void)mmio_read32(ext->gicd_va, offset);
+    __asm__ volatile("dsb sy" ::: "memory");
+    return TRUE;
+}
+
 static int nvt_spi_irq_wait(void *ctx, unsigned timeout_ms) {
     NVT_DEV_EXT *ext = (NVT_DEV_EXT *)ctx;
     LARGE_INTEGER timeout;
     timeout.QuadPart = -(LONGLONG)timeout_ms * 10000LL;
     NTSTATUS st = KeWaitForSingleObject(&ext->spi_done_ev, Executive, KernelMode, FALSE, &timeout);
+    uint64_t target;
+    if (st != STATUS_SUCCESS && nvt_spi_reroute_pending(ext, &target)) {
+        st = KeWaitForSingleObject(&ext->spi_done_ev, Executive, KernelMode, FALSE, &timeout);
+        if (st == STATUS_SUCCESS)
+            nvt_log_spi_reroute(ext, target);
+    }
     return st == STATUS_SUCCESS ? 0 : GENI_ERR_TIMEOUT;
 }
 
 static VOID NvtSpiDpc(PKDPC Dpc, PVOID DeferredContext, PVOID Arg1, PVOID Arg2) {
     (void)Dpc; (void)Arg1; (void)Arg2;
     NVT_DEV_EXT *ext = (NVT_DEV_EXT *)DeferredContext;
+    __atomic_fetch_add(&ext->spi_dpc_count, 1U, __ATOMIC_RELAXED);
     KeSetEvent(&ext->spi_done_ev, IO_KEYBOARD_INCREMENT, FALSE);
 }
 
@@ -403,6 +448,58 @@ static void nvt_append_hex32(char *dst, size_t *pos, size_t cap, uint32_t v) {
     for (int sh = 28; sh >= 0; sh -= 4) {
         if (*pos + 1 < cap) dst[(*pos)++] = hx[(v >> sh) & 0xFU];
     }
+}
+
+static void nvt_log_spi_fallback(NVT_DEV_EXT *ext, int status) {
+    char line[420];
+    size_t pos = 0;
+    nvt_append_str(line, &pos, sizeof(line), "NvtSpi: IRQ DMA failed, switching to polling rc=");
+    nvt_append_i32(line, &pos, sizeof(line), status);
+    nvt_append_str(line, &pos, sizeof(line), " engine=");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi.snap_status);
+    nvt_append_str(line, &pos, sizeof(line), " master=");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi.snap_irq);
+    nvt_append_str(line, &pos, sizeof(line), " tx=");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi.snap_dma_tx);
+    nvt_append_str(line, &pos, sizeof(line), " rx=");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi.snap_dma_rx);
+    nvt_append_str(line, &pos, sizeof(line), " output=");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi.snap_irq_en);
+    nvt_append_str(line, &pos, sizeof(line), " dmaEn=");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi.snap_tx_irq_en);
+    nvt_append_str(line, &pos, sizeof(line), "/");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi.snap_rx_irq_en);
+    nvt_append_str(line, &pos, sizeof(line), " isr=");
+    nvt_append_i32(line, &pos, sizeof(line), (int)__atomic_load_n(&ext->spi_irq_count, __ATOMIC_RELAXED));
+    nvt_append_str(line, &pos, sizeof(line), " dpc=");
+    nvt_append_i32(line, &pos, sizeof(line), (int)__atomic_load_n(&ext->spi_dpc_count, __ATOMIC_RELAXED));
+    nvt_append_str(line, &pos, sizeof(line), " gic389=");
+    nvt_append_i32(line, &pos, sizeof(line), (int)ext->spi_timeout_gic.en);
+    nvt_append_str(line, &pos, sizeof(line), "/");
+    nvt_append_i32(line, &pos, sizeof(line), (int)ext->spi_timeout_gic.pend);
+    nvt_append_str(line, &pos, sizeof(line), "/");
+    nvt_append_i32(line, &pos, sizeof(line), (int)ext->spi_timeout_gic.act);
+    nvt_append_str(line, &pos, sizeof(line), " group=");
+    nvt_append_i32(line, &pos, sizeof(line), (int)ext->spi_timeout_gic.grp);
+    nvt_append_str(line, &pos, sizeof(line), " prio=");
+    nvt_append_hex32(line, &pos, sizeof(line), ext->spi_timeout_gic.prio);
+    nvt_append_str(line, &pos, sizeof(line), " route=");
+    nvt_append_hex32(line, &pos, sizeof(line), (uint32_t)ext->spi_timeout_gic.irouter);
+    nvt_append_str(line, &pos, sizeof(line), "\r\n");
+    line[pos] = 0;
+    ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log", line);
+}
+
+static void nvt_log_spi_reroute(NVT_DEV_EXT *ext, uint64_t target) {
+    char line[160];
+    size_t pos = 0;
+    nvt_append_str(line, &pos, sizeof(line), "NvtSpi: pending DMA interrupt delivered after reroute ");
+    nvt_append_hex32(line, &pos, sizeof(line), (uint32_t)ext->spi_timeout_gic.irouter);
+    nvt_append_str(line, &pos, sizeof(line), " -> ");
+    nvt_append_hex32(line, &pos, sizeof(line), (uint32_t)target);
+    nvt_append_str(line, &pos, sizeof(line), "\r\n");
+    line[pos] = 0;
+    ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log", line);
 }
 
 static VOID NvtReadFrame(NVT_DEV_EXT *ext) {
@@ -673,7 +770,7 @@ static void nvt_recover_chip(NVT_DEV_EXT *ext, const char *tag) {
             return;
     }
 
-    char line[288];
+    char line[320];
     size_t pos = 0;
     nvt_append_str(line, &pos, sizeof(line), tag);
     nvt_append_str(line, &pos, sizeof(line), ": res=");
@@ -684,6 +781,8 @@ static void nvt_recover_chip(NVT_DEV_EXT *ext, const char *tag) {
     nvt_append_i32(line, &pos, sizeof(line), (int)__atomic_load_n(&ext->frame_count, __ATOMIC_RELAXED));
     nvt_append_str(line, &pos, sizeof(line), " err=");
     nvt_append_i32(line, &pos, sizeof(line), (int)__atomic_load_n(&ext->spi_err_count, __ATOMIC_RELAXED));
+    nvt_append_str(line, &pos, sizeof(line), " spi_dpc=");
+    nvt_append_i32(line, &pos, sizeof(line), (int)__atomic_load_n(&ext->spi_dpc_count, __ATOMIC_RELAXED));
     nvt_append_str(line, &pos, sizeof(line), " g25=");
     nvt_append_i32(line, &pos, sizeof(line), sm8550_gpio_read(ext->tlmm_va, SHENG_GPIO_TOUCH_IRQ) ? 1 : 0);
     nvt_append_str(line, &pos, sizeof(line), " gic240=");
@@ -1009,11 +1108,11 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
         ext->spi.irq_wait = nvt_spi_irq_wait;
         geni_spi_set_irq_mode(&ext->spi, 1);
         ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log",
-            "NvtStart v2.4.0.0: QUP1 SE4 GIC_SPI 357 CONNECTED (Linux 1:1 spi-geni-qcom SE_DMA IRQ mode, zero CPU spin)\r\n");
+            "NvtStart v2.4.0.7: QUP1 SE4 GIC_SPI 357 connected, pending IRQ recovery enabled\r\n");
     } else {
         geni_spi_set_irq_mode(&ext->spi, 0);
         ws_log_write(L"\\??\\C:\\Users\\Public\\winsheng_touch.log",
-            "NvtStart v2.4.0.0: QUP1 SE4 IRQ absent in ACPI -> sleep+poll fallback (update UEFI for 100% IRQ SE_DMA)\r\n");
+            "NvtStart v2.4.0.7: QUP1 SE4 IRQ unavailable, using polling\r\n");
     }
 
     if (NT_SUCCESS(status)) {

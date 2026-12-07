@@ -57,6 +57,7 @@
 #define SE_DMA_TX_ATTR 0xc38
 #define SE_DMA_TX_LEN 0xc3c
 #define SE_DMA_TX_IRQ_STAT 0xc40
+#define SE_DMA_TX_IRQ_EN 0xc48
 #define SE_DMA_TX_IRQ_EN_SET 0xc4c
 #define SE_DMA_TX_LEN_IN 0xc54
 #define SE_DMA_TX_FSM_RST 0xc58
@@ -65,6 +66,7 @@
 #define SE_DMA_RX_ATTR 0xd38
 #define SE_DMA_RX_LEN 0xd3c
 #define SE_DMA_RX_IRQ_STAT 0xd40
+#define SE_DMA_RX_IRQ_EN 0xd48
 #define SE_DMA_RX_IRQ_EN_SET 0xd4c
 #define SE_DMA_RX_LEN_IN 0xd54
 #define SE_DMA_RX_FSM_RST 0xd58
@@ -188,9 +190,10 @@ struct geni_spi {
     uint32_t last_mode;
     int last_cs;
     unsigned poll_limit;                // iterations of the completion poll before cancel/abort
-    int poll_only;                      // 1: switch the engine interrupt outputs off after init (completion polled); 2: leave them on
+    int poll_only;                      // Keep the engine interrupt outputs masked and poll for completion.
     uint32_t snap_irq, snap_status, snap_txfs, snap_rxfs;  // registers read just before a timed-out transfer is cancelled
     uint32_t snap_dma_tx, snap_dma_rx, snap_dma_txin, snap_dma_rxin;
+    uint32_t snap_irq_en, snap_tx_irq_en, snap_rx_irq_en;
     int snap_valid;
     uint32_t last_tx_in, last_rx_in;                  // SE_DMA_{TX,RX}_LEN_IN after the latest DMA transfer: bytes the engine moved
     // SE DMA mode (for engines whose FIFO interface is disabled and that cannot be re-enabled from the host): transfers go
