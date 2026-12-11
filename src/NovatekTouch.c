@@ -374,6 +374,8 @@ typedef struct _NVT_DEV_EXT {
     PCALLBACK_OBJECT panel_cb_obj;
     PVOID          panel_cb_reg;
     PVOID          pwr_cb_handle;
+    PVOID          lpe_cb_handle;
+    volatile LONG  in_s0ix;
     volatile LONG  charger_online;
     LONG           applied_charger_mode;
     volatile LONG  high_response_mode;
@@ -407,6 +409,7 @@ typedef struct _NVT_DEV_EXT {
     ULONG          wd_alive_logs;
     ULONG          consec_err;
     KEVENT         stop_ev;
+    KEVENT         wd_wake_ev;
     PVOID          wd_thread;
 } NVT_DEV_EXT;
 
@@ -1622,10 +1625,20 @@ static VOID NTAPI NvtWatchdogThread(PVOID Context) {
     ULONG last_err = __atomic_load_n(&ext->spi_err_count, __ATOMIC_RELAXED);
     ULONG idle_ticks = 0U;
     while (__atomic_load_n(&ext->stopping, __ATOMIC_ACQUIRE) == 0) {
-        NTSTATUS wt = KeWaitForSingleObject(&ext->stop_ev, Executive, KernelMode, FALSE, &interval);
-        if (wt == STATUS_SUCCESS || __atomic_load_n(&ext->stopping, __ATOMIC_ACQUIRE) != 0)
+        BOOLEAN sleep_inf = (__atomic_load_n(&ext->in_d3, __ATOMIC_ACQUIRE) != 0) ||
+                            (__atomic_load_n(&ext->in_s0ix, __ATOMIC_ACQUIRE) != 0) ||
+                            (__atomic_load_n(&ext->panel_on, __ATOMIC_ACQUIRE) == 0 &&
+                             __atomic_load_n(&ext->dp_second_only, __ATOMIC_ACQUIRE) == 0);
+        NTSTATUS wt = KeWaitForSingleObject(&ext->wd_wake_ev, Executive, KernelMode, FALSE,
+                                            sleep_inf ? NULL : &interval);
+        (void)wt;
+        if (__atomic_load_n(&ext->stopping, __ATOMIC_ACQUIRE) != 0)
             break;
-        if (__atomic_load_n(&ext->in_d3, __ATOMIC_ACQUIRE) || !ext->tlmm_va || !ext->irq_obj) {
+        if (__atomic_load_n(&ext->in_d3, __ATOMIC_ACQUIRE) ||
+            __atomic_load_n(&ext->in_s0ix, __ATOMIC_ACQUIRE) ||
+            (__atomic_load_n(&ext->panel_on, __ATOMIC_ACQUIRE) == 0 &&
+             __atomic_load_n(&ext->dp_second_only, __ATOMIC_ACQUIRE) == 0) ||
+            !ext->tlmm_va || !ext->irq_obj) {
             last_irq = __atomic_load_n(&ext->irq_count, __ATOMIC_RELAXED);
             last_spi_irq = __atomic_load_n(&ext->spi_irq_count, __ATOMIC_RELAXED);
             last_missed = __atomic_load_n(&ext->spi.missed_irq_count, __ATOMIC_RELAXED);
@@ -1906,6 +1919,24 @@ static NTSTATUS NTAPI NvtPowerSourceCallback(const void *SettingGuid, PVOID Valu
     return STATUS_SUCCESS;
 }
 
+/* GUID_LOW_POWER_EPOCH = {81cd32e0-7833-44f3-8737-7081f38d1f70} */
+static const uint8_t g_GuidLowPowerEpoch[16] = {
+    0xE0, 0x32, 0xCD, 0x81, 0x33, 0x78, 0xF3, 0x44,
+    0x87, 0x37, 0x70, 0x81, 0xF3, 0x8D, 0x1F, 0x70
+};
+
+static NTSTATUS NTAPI NvtLowPowerEpochCallback(const void *SettingGuid, PVOID Value, ULONG ValueLength, PVOID Context) {
+    (void)SettingGuid;
+    NVT_DEV_EXT *ext = (NVT_DEV_EXT *)Context;
+    if (!ext || !Value || ValueLength < sizeof(ULONG)) return STATUS_SUCCESS;
+    LONG entering = (*(const ULONG *)Value != 0U) ? 1L : 0L;
+    LONG prev = __atomic_exchange_n(&ext->in_s0ix, entering, __ATOMIC_ACQ_REL);
+    if (prev != entering && entering == 0L) {
+        KeSetEvent(&ext->wd_wake_ev, IO_NO_INCREMENT, FALSE);
+    }
+    return STATUS_SUCCESS;
+}
+
 static VOID NTAPI NvtPanelStateCallback(PVOID Context, PVOID Arg1, PVOID Arg2) {
     NVT_DEV_EXT *ext = (NVT_DEV_EXT *)Context;
     ULONG packed = (ULONG)(ULONG_PTR)Arg1;
@@ -1914,6 +1945,9 @@ static VOID NTAPI NvtPanelStateCallback(PVOID Context, PVOID Arg1, PVOID Arg2) {
     __atomic_store_n(&ext->panel_on, (packed & 1U) ? 1L : 0L, __ATOMIC_RELEASE);
     __atomic_store_n(&ext->dp_second_only, (packed & 2U) ? 1L : 0L, __ATOMIC_RELEASE);
     NvtRecomputeEmitMode(ext);
+    if ((packed & 3U) != 0U) {
+        KeSetEvent(&ext->wd_wake_ev, IO_NO_INCREMENT, FALSE);
+    }
 }
 
 typedef struct __attribute__((packed)) _NVT_CM_PARTIAL_DESC {
@@ -2105,7 +2139,11 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
         __atomic_store_n(&ext->applied_high_response, 0L, __ATOMIC_RELEASE);
         __atomic_store_n(&ext->desired_emit_mode, NVT_EMIT_TOUCHSCREEN, __ATOMIC_RELEASE);
         ext->active_emit_mode = NVT_EMIT_TOUCHSCREEN;
+        KeInitializeEvent(&ext->stop_ev, NotificationEvent, FALSE);
+        KeInitializeEvent(&ext->wd_wake_ev, SynchronizationEvent, FALSE);
+        __atomic_store_n(&ext->in_s0ix, 0L, __ATOMIC_RELEASE);
         (void)PoRegisterPowerSettingCallback(Dev, g_GuidAcDcPowerSource, NvtPowerSourceCallback, ext, &ext->pwr_cb_handle);
+        (void)PoRegisterPowerSettingCallback(Dev, g_GuidLowPowerEpoch, NvtLowPowerEpochCallback, ext, &ext->lpe_cb_handle);
         {
             UNICODE_STRING cbName, reqName;
             OBJECT_ATTRIBUTES oa;
@@ -2128,7 +2166,6 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
             __atomic_store_n(&ext->work_pending, 1, __ATOMIC_RELEASE);
             KeInsertQueueDpc(&ext->irq_dpc, NULL, NULL);
         }
-        KeInitializeEvent(&ext->stop_ev, NotificationEvent, FALSE);
         HANDLE th = NULL;
         if (NT_SUCCESS(PsCreateSystemThread(&th, 0x001FFFFFUL, NULL, NULL, NULL, NvtWatchdogThread, ext)) && th) {
             (void)ObReferenceObjectByHandle(th, 0x001FFFFFUL, NULL, KernelMode, &ext->wd_thread, NULL);
@@ -2140,6 +2177,10 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
 
 static VOID NvtStop(NVT_DEV_EXT *ext) {
     __atomic_store_n(&ext->stopping, 1, __ATOMIC_RELEASE);
+    if (ext->lpe_cb_handle) {
+        PoUnregisterPowerSettingCallback(ext->lpe_cb_handle);
+        ext->lpe_cb_handle = NULL;
+    }
     if (ext->pwr_cb_handle) {
         PoUnregisterPowerSettingCallback(ext->pwr_cb_handle);
         ext->pwr_cb_handle = NULL;
@@ -2154,6 +2195,7 @@ static VOID NvtStop(NVT_DEV_EXT *ext) {
     }
     if (ext->wd_thread) {
         KeSetEvent(&ext->stop_ev, 0, FALSE);
+        KeSetEvent(&ext->wd_wake_ev, 0, FALSE);
         (void)KeWaitForSingleObject(ext->wd_thread, Executive, KernelMode, FALSE, NULL);
         ObDereferenceObject(ext->wd_thread);
         ext->wd_thread = NULL;
@@ -2244,6 +2286,7 @@ static NTSTATUS NvtPower(PDEVICE_OBJECT Dev, PIRP Irp) {
             if (ext->irq_obj) KeInsertQueueDpc(&ext->irq_dpc, NULL, NULL);
         } else {
             __atomic_store_n(&ext->in_d3, 0, __ATOMIC_RELEASE);
+            KeSetEvent(&ext->wd_wake_ev, IO_NO_INCREMENT, FALSE);
             ext->last_counter = UINT32_MAX;
             ext->consec_err = 0U;
             if (ext->tlmm_va && ext->irq_obj) {
