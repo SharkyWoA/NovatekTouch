@@ -885,6 +885,10 @@ class ShengSurfaceMode : NativeWindow {
     readonly ToolStripMenuItem menuPosture;
     readonly ToolStripMenuItem[] postureItems = new ToolStripMenuItem[3];
     readonly ToolStripMenuItem itemTouchHighResp;
+    readonly ToolStripMenuItem menuAudioPreset;
+    readonly ToolStripMenuItem[] audioPresetItems = new ToolStripMenuItem[6];
+    readonly ToolStripMenuItem itemAudioEq;
+    ShengAudioEq.AudioEqForm eqForm;
     readonly ToolStripMenuItem[] boldHeaders;
     readonly System.Windows.Forms.Timer syncTimer;
     uint lastMenuDpi;
@@ -991,9 +995,20 @@ class ShengSurfaceMode : NativeWindow {
         menuKbdBacklight.DropDownItems.Add(new ToolStripSeparator());
         menuKbdBacklight.DropDownItems.Add(new ToolStripMenuItem("调亮 (+10%)", null, (s, e) => AdjustKbdBacklight(10)));
         menuKbdBacklight.DropDownItems.Add(new ToolStripMenuItem("调暗 (-10%)", null, (s, e) => AdjustKbdBacklight(-10)));
+
+        var audioTitle = new ToolStripMenuItem("外放音效（6 扬声器）") { Enabled = false };
+        menuAudioPreset = new ToolStripMenuItem("音效预设: 检测中...");
+        for (uint i = 0; i <= 5; i++) {
+            uint pid = i;
+            var it = new ToolStripMenuItem(ShengAudioEq.EqEngine.GetPresetNameById(pid), null, (s, e) => SelectAudioPreset(pid));
+            audioPresetItems[i] = it;
+            menuAudioPreset.DropDownItems.Add(it);
+        }
+        itemAudioEq = new ToolStripMenuItem("打开专业参量调音台 (10 段 EQ)...", null, (s, e) => OpenAudioEqWindow());
+
         var itemExit = new ToolStripMenuItem("退出", null, (s, e) => Application.Exit());
 
-        boldHeaders = new ToolStripMenuItem[] { title, postureTitle, touchTitle, extTitle, penTitle, kbdTitle };
+        boldHeaders = new ToolStripMenuItem[] { title, postureTitle, touchTitle, audioTitle, extTitle, penTitle, kbdTitle };
         menu.Items.Add(title);
         menu.Items.Add(statusItem);
         menu.Items.Add(areaItem);
@@ -1003,6 +1018,10 @@ class ShengSurfaceMode : NativeWindow {
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(touchTitle);
         menu.Items.Add(itemTouchHighResp);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(audioTitle);
+        menu.Items.Add(menuAudioPreset);
+        menu.Items.Add(itemAudioEq);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(extTitle);
         menu.Items.Add(itemOff);
@@ -1087,6 +1106,7 @@ class ShengSurfaceMode : NativeWindow {
                 }
             }
             ApplyDropDownFont(menuPosture, menuRegularFont, imgPx);
+            ApplyDropDownFont(menuAudioPreset, menuRegularFont, imgPx);
             ApplyDropDownFont(menuPenArea, menuRegularFont, imgPx);
             ApplyDropDownFont(menuPenMiddle, menuRegularFont, imgPx);
             ApplyDropDownFont(menuPenLower, menuRegularFont, imgPx);
@@ -1155,6 +1175,55 @@ class ShengSurfaceMode : NativeWindow {
         SaveTouchHighResp(next);
         PushTouchHighRespToDriver(next);
         itemTouchHighResp.Checked = next;
+    }
+
+    void SelectAudioPreset(uint presetId) {
+        ShengAudioEq.EqProfile p = ShengAudioEq.EqEngine.BuildPreset(presetId);
+        string err;
+        ShengAudioEq.EqEngine.TrySetToDriver(p, true, out err);
+        if (eqForm != null && !eqForm.IsDisposed) {
+            eqForm.LoadExternalProfile(p);
+        }
+        SyncAudioEqMenu();
+    }
+
+    void OpenAudioEqWindow() {
+        if (eqForm != null && !eqForm.IsDisposed) {
+            if (eqForm.WindowState == FormWindowState.Minimized) {
+                eqForm.WindowState = FormWindowState.Normal;
+            }
+            eqForm.BringToFront();
+            eqForm.Activate();
+            return;
+        }
+        uint dpi = QueryLiveDpi(Cursor.Position);
+        eqForm = new ShengAudioEq.AudioEqForm(dpi);
+        eqForm.ProfileApplied += p => SyncAudioEqMenu();
+        eqForm.FormClosed += (s, e) => { eqForm = null; SyncAudioEqMenu(); };
+        eqForm.Show();
+        eqForm.BringToFront();
+        eqForm.Activate();
+    }
+
+    void SyncAudioEqMenu() {
+        ShengAudioEq.EqProfile p;
+        string err;
+        if (!ShengAudioEq.EqEngine.TryGetFromDriver(out p, out err) || p == null) {
+            menuAudioPreset.Text = "音效预设: 需 QcomAudio v2.3.9+";
+            for (int i = 0; i < audioPresetItems.Length; i++) {
+                if (audioPresetItems[i] != null) audioPresetItems[i].Checked = false;
+            }
+            return;
+        }
+        string label = p.Active
+            ? string.Format("{0}（高音 -{1}dB）", ShengAudioEq.EqEngine.GetPresetNameById(p.PresetId), p.TweeterTrimDb)
+            : "原始直出 (Bypass)";
+        menuAudioPreset.Text = "音效预设: " + label;
+        for (int i = 0; i < audioPresetItems.Length; i++) {
+            if (audioPresetItems[i] != null) {
+                audioPresetItems[i].Checked = (p.Active ? (p.PresetId == (uint)i) : (i == 5));
+            }
+        }
     }
 
     void SyncPostureMenu(bool enforcePolicy) {
@@ -1246,6 +1315,7 @@ class ShengSurfaceMode : NativeWindow {
         SyncPenButtonMenu();
         SyncKeyboardBacklight(false);
         SyncPostureMenu(true);
+        SyncAudioEqMenu();
         int w, h;
         QueryPrimaryPixels(out w, out h);
         ushort q12 = EncodeRatioQ12(w, h);
@@ -1313,6 +1383,9 @@ class ShengSurfaceMode : NativeWindow {
     }
 
     void Cleanup() {
+        if (eqForm != null && !eqForm.IsDisposed) {
+            try { eqForm.Close(); } catch {}
+        }
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         syncTimer.Stop();
         syncTimer.Dispose();
@@ -1335,6 +1408,28 @@ class ShengSurfaceMode : NativeWindow {
     [STAThread]
     static int Main(string[] args) {
         EnableCrispDpi();
+        if (args.Length >= 1 && args[0].Equals("--eq-status", StringComparison.OrdinalIgnoreCase)) {
+            ShengAudioEq.EqProfile ep;
+            string eerr;
+            if (!ShengAudioEq.EqEngine.TryGetFromDriver(out ep, out eerr) || ep == null) {
+                Console.Error.WriteLine(eerr ?? "QcomAudio EQ IOCTL unavailable");
+                return 1;
+            }
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "EQ_OK active={0} preset={1} tweeterTrim=-{2}dB softClip={3} preGain={4:+0.00;-0.00;0.00}dB",
+                ep.Active ? 1 : 0, ep.PresetId, ep.TweeterTrimDb, ep.SoftLimiter ? 1 : 0,
+                ShengAudioEq.EqEngine.ComputeEffectivePreGainDb(ep)));
+            return 0;
+        }
+        if (args.Length >= 1 && args[0].Equals("--eq", StringComparison.OrdinalIgnoreCase)) {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            uint dpi = QueryLiveDpi(Cursor.Position);
+            using (var f = new ShengAudioEq.AudioEqForm(dpi)) {
+                Application.Run(f);
+            }
+            return 0;
+        }
         if (args.Length >= 1 && args[0].Equals("--status", StringComparison.OrdinalIgnoreCase)) {
             int saved = LoadSavedMode();
             int drvMode; byte flags; ushort q12;
