@@ -644,7 +644,7 @@ class ShengSurfaceMode : NativeWindow {
                 }
             }
         } catch {}
-        return false;
+        return true;
     }
 
     static void SaveTouchHighResp(bool enabled) {

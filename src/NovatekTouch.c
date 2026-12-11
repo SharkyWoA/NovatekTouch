@@ -2135,8 +2135,8 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
         __atomic_store_n(&ext->pen_area_pct, NVT_PEN_AREA_PCT_MAX, __ATOMIC_RELEASE);
         __atomic_store_n(&ext->charger_online, -1L, __ATOMIC_RELEASE);
         ext->applied_charger_mode = -1L;
-        __atomic_store_n(&ext->high_response_mode, 0L, __ATOMIC_RELEASE);
-        __atomic_store_n(&ext->applied_high_response, 0L, __ATOMIC_RELEASE);
+        __atomic_store_n(&ext->high_response_mode, 1L, __ATOMIC_RELEASE);
+        __atomic_store_n(&ext->applied_high_response, -1L, __ATOMIC_RELEASE);
         __atomic_store_n(&ext->desired_emit_mode, NVT_EMIT_TOUCHSCREEN, __ATOMIC_RELEASE);
         ext->active_emit_mode = NVT_EMIT_TOUCHSCREEN;
         KeInitializeEvent(&ext->stop_ev, NotificationEvent, FALSE);
@@ -2162,10 +2162,9 @@ static NTSTATUS NvtStart(PDEVICE_OBJECT Dev, PDEVICE_OBJECT Pdo, NVT_DEV_EXT *ex
         }
         hid_enable_read(&ext->read);
         sm8550_gpio_intr_arm(ext->tlmm_va, SHENG_GPIO_TOUCH_IRQ, 1, TRUE);
-        if (sm8550_gpio_read(ext->tlmm_va, SHENG_GPIO_TOUCH_IRQ)) {
-            __atomic_store_n(&ext->work_pending, 1, __ATOMIC_RELEASE);
-            KeInsertQueueDpc(&ext->irq_dpc, NULL, NULL);
-        }
+        /* Kick NvtInputThread once so default Touch High-Response & charger mode apply immediately */
+        __atomic_store_n(&ext->work_pending, 1, __ATOMIC_RELEASE);
+        KeInsertQueueDpc(&ext->irq_dpc, NULL, NULL);
         HANDLE th = NULL;
         if (NT_SUCCESS(PsCreateSystemThread(&th, 0x001FFFFFUL, NULL, NULL, NULL, NvtWatchdogThread, ext)) && th) {
             (void)ObReferenceObjectByHandle(th, 0x001FFFFFUL, NULL, KernelMode, &ext->wd_thread, NULL);
