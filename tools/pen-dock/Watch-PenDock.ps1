@@ -1,6 +1,14 @@
 ﻿param([ValidatePattern('^[0-9A-Fa-f]{12}$')][string]$PenAddress, [string]$ReplayFile, [switch]$CheckNotification)
 $ErrorActionPreference = 'Stop'
 $appId = 'Sheng.M80p.PenDock'
+try {
+    $aumidKey = "HKCU:\Software\Classes\AppUserModelId\$appId"
+    if (!(Test-Path -LiteralPath $aumidKey)) {
+        New-Item -Path $aumidKey -Force | Out-Null
+        New-ItemProperty -Path $aumidKey -Name 'DisplayName' -Value 'Xiaomi Focus Pen' -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $aumidKey -Name 'ShowInSettings' -Value 1 -PropertyType DWord -Force | Out-Null
+    }
+} catch {}
 . "$PSScriptRoot\PenTelemetry.ps1"
 $batteryTool = Join-Path $PSScriptRoot 'ReadPenBattery.exe'
 $lastLevel = $null

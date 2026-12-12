@@ -971,7 +971,8 @@ class ShengSurfaceMode : NativeWindow {
             areaItems[i] = it;
             menuPenArea.DropDownItems.Add(it);
         }
-        var penTitle = new ToolStripMenuItem("手写笔侧键") { Enabled = false };
+        var penTitle = new ToolStripMenuItem("手写笔（Xiaomi Focus Pen）") { Enabled = false };
+        var itemPairPen = new ToolStripMenuItem("配对 / 连接小米焦点触控笔...", null, (s, e) => LaunchFocusPenPairing());
         menuPenMiddle = BuildPenButtonSubmenu("中键（上侧键）", midItems, a => SelectPenButton(RegPenMiddle, a));
         menuPenLower = BuildPenButtonSubmenu("下键（近笔尖）", lowItems, a => SelectPenButton(RegPenLower, a));
         var itemPenSettings = new ToolStripMenuItem("打开 Windows 笔设置...", null, (s, e) => {
@@ -1030,6 +1031,7 @@ class ShengSurfaceMode : NativeWindow {
         menu.Items.Add(menuPenArea);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(penTitle);
+        menu.Items.Add(itemPairPen);
         menu.Items.Add(menuPenMiddle);
         menu.Items.Add(menuPenLower);
         menu.Items.Add(itemPenSettings);
@@ -1175,6 +1177,52 @@ class ShengSurfaceMode : NativeWindow {
         SaveTouchHighResp(next);
         PushTouchHighRespToDriver(next);
         itemTouchHighResp.Checked = next;
+    }
+
+    void LaunchFocusPenPairing() {
+        try {
+            string appDir = Path.GetDirectoryName(Application.ExecutablePath) ?? "";
+            string parentDir = string.IsNullOrEmpty(appDir) ? "" : (Path.GetDirectoryName(appDir) ?? "");
+            string[] batCands = new string[] {
+                @"C:\WinSheng\tools\pen\Pair-FocusPen.bat",
+                Path.Combine(parentDir, @"pen\Pair-FocusPen.bat"),
+                Path.Combine(appDir, "Pair-FocusPen.bat")
+            };
+            foreach (string p in batCands) {
+                if (!string.IsNullOrEmpty(p) && File.Exists(p)) {
+                    Process.Start(new ProcessStartInfo {
+                        FileName = p,
+                        WorkingDirectory = Path.GetDirectoryName(p),
+                        UseShellExecute = true
+                    });
+                    return;
+                }
+            }
+            string[] exeCands = new string[] {
+                @"C:\WinSheng\tools\pen\FindFocusPen.exe",
+                Path.Combine(parentDir, @"pen\FindFocusPen.exe"),
+                Path.Combine(appDir, "FindFocusPen.exe")
+            };
+            foreach (string p in exeCands) {
+                if (!string.IsNullOrEmpty(p) && File.Exists(p)) {
+                    Process.Start(new ProcessStartInfo {
+                        FileName = "cmd.exe",
+                        Arguments = "/k \"\"" + p + "\" --select\"",
+                        WorkingDirectory = Path.GetDirectoryName(p),
+                        UseShellExecute = true
+                    });
+                    return;
+                }
+            }
+            MessageBox.Show(
+                "未找到焦点触控笔配对工具（C:\\WinSheng\\tools\\pen\\FindFocusPen.exe）。\n请重新运行最新版安装包中的 Update-OnTablet.bat。",
+                "小米焦点触控笔配对",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information
+            );
+        } catch (Exception ex) {
+            MessageBox.Show("启动焦点触控笔配对工具失败: " + ex.Message, "小米焦点触控笔配对", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     void SelectAudioPreset(uint presetId) {
