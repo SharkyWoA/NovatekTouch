@@ -1181,18 +1181,18 @@ class ShengSurfaceMode : NativeWindow {
 
     void LaunchFocusPenPairing() {
         try {
-            string appDir = Path.GetDirectoryName(Application.ExecutablePath) ?? "";
-            string parentDir = string.IsNullOrEmpty(appDir) ? "" : (Path.GetDirectoryName(appDir) ?? "");
+            string appDir = System.IO.Path.GetDirectoryName(Application.ExecutablePath) ?? "";
+            string parentDir = string.IsNullOrEmpty(appDir) ? "" : (System.IO.Path.GetDirectoryName(appDir) ?? "");
             string[] batCands = new string[] {
                 @"C:\WinSheng\tools\pen\Pair-FocusPen.bat",
-                Path.Combine(parentDir, @"pen\Pair-FocusPen.bat"),
-                Path.Combine(appDir, "Pair-FocusPen.bat")
+                System.IO.Path.Combine(parentDir, @"pen\Pair-FocusPen.bat"),
+                System.IO.Path.Combine(appDir, "Pair-FocusPen.bat")
             };
             foreach (string p in batCands) {
-                if (!string.IsNullOrEmpty(p) && File.Exists(p)) {
-                    Process.Start(new ProcessStartInfo {
+                if (!string.IsNullOrEmpty(p) && System.IO.File.Exists(p)) {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                         FileName = p,
-                        WorkingDirectory = Path.GetDirectoryName(p),
+                        WorkingDirectory = System.IO.Path.GetDirectoryName(p),
                         UseShellExecute = true
                     });
                     return;
@@ -1200,15 +1200,15 @@ class ShengSurfaceMode : NativeWindow {
             }
             string[] exeCands = new string[] {
                 @"C:\WinSheng\tools\pen\FindFocusPen.exe",
-                Path.Combine(parentDir, @"pen\FindFocusPen.exe"),
-                Path.Combine(appDir, "FindFocusPen.exe")
+                System.IO.Path.Combine(parentDir, @"pen\FindFocusPen.exe"),
+                System.IO.Path.Combine(appDir, "FindFocusPen.exe")
             };
             foreach (string p in exeCands) {
-                if (!string.IsNullOrEmpty(p) && File.Exists(p)) {
-                    Process.Start(new ProcessStartInfo {
+                if (!string.IsNullOrEmpty(p) && System.IO.File.Exists(p)) {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                         FileName = "cmd.exe",
                         Arguments = "/k \"\"" + p + "\" --select\"",
-                        WorkingDirectory = Path.GetDirectoryName(p),
+                        WorkingDirectory = System.IO.Path.GetDirectoryName(p),
                         UseShellExecute = true
                     });
                     return;
