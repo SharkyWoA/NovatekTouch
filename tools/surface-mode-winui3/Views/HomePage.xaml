@@ -63,20 +63,20 @@
      <ToggleSwitch x:Name="KeyMapEnabled"/>
      <TextBlock x:Name="KeyMapHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
-      <TextBlock x:Name="VolumeDownChord" VerticalAlignment="Center"/>
+      <TextBlock x:Name="VolumeDownChord" TextWrapping="Wrap" VerticalAlignment="Center"/>
       <ComboBox x:Name="VolumeDownTarget" Grid.Column="1" MinWidth="150"/>
-      <CheckBox x:Name="DownControl" Grid.Column="2"/>
-      <CheckBox x:Name="DownAlt" Grid.Column="3"/>
-      <CheckBox x:Name="DownShift" Grid.Column="4"/>
-      <CheckBox x:Name="DownWindows" Grid.Column="5"/>
+      <CheckBox x:Name="DownControl" MinWidth="0" Grid.Column="2"/>
+      <CheckBox x:Name="DownAlt" MinWidth="0" Grid.Column="3"/>
+      <CheckBox x:Name="DownShift" MinWidth="0" Grid.Column="4"/>
+      <CheckBox x:Name="DownWindows" MinWidth="0" Grid.Column="5"/>
      </Grid>
      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
-      <TextBlock x:Name="VolumeUpChord" VerticalAlignment="Center"/>
+      <TextBlock x:Name="VolumeUpChord" TextWrapping="Wrap" VerticalAlignment="Center"/>
       <ComboBox x:Name="VolumeUpTarget" Grid.Column="1" MinWidth="150"/>
-      <CheckBox x:Name="UpControl" Grid.Column="2"/>
-      <CheckBox x:Name="UpAlt" Grid.Column="3"/>
-      <CheckBox x:Name="UpShift" Grid.Column="4"/>
-      <CheckBox x:Name="UpWindows" Grid.Column="5"/>
+      <CheckBox x:Name="UpControl" MinWidth="0" Grid.Column="2"/>
+      <CheckBox x:Name="UpAlt" MinWidth="0" Grid.Column="3"/>
+      <CheckBox x:Name="UpShift" MinWidth="0" Grid.Column="4"/>
+      <CheckBox x:Name="UpWindows" MinWidth="0" Grid.Column="5"/>
      </Grid>
     </StackPanel>
    </Border>

@@ -65,8 +65,7 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         main = new MainWindow();
-        try { keyRemap = new KeyRemapService(KeyMapping); }
-        catch (Exception ex) { KeyMapping.Enabled = false; HardwareError = Lang.T("按键映射启动失败 ", "Key mapping failed to start ") + ex.Message; }
+        keyRemap = new KeyRemapService(KeyMapping);
         tray = new TrayIconService(Launch, ToggleFlyout, Refresh, OnDisplayChanged, ExitApp);
         sampling = Timer(400, Sample);
         syncing = Timer(3000, Refresh);
@@ -233,17 +232,8 @@ public partial class App : Application
     internal void UpdateKeyMapping(Action<KeyMappingConfig> update)
     {
         update(KeyMapping);
-        try
-        {
-            keyRemap?.Apply();
-            HardwareError = null;
-            SaveUiSettings();
-        }
-        catch (Exception ex)
-        {
-            KeyMapping.Enabled = false;
-            HardwareError = Lang.T("按键映射更新失败 ", "Failed to update key mapping ") + ex.Message;
-        }
+        keyRemap?.Apply(true);
+        SaveUiSettings();
         SettingsChanged?.Invoke();
         DeviceChanged?.Invoke();
     }
@@ -281,7 +271,14 @@ public partial class App : Application
         finally { samplingNow = false; }
     }
 
-    internal void Refresh() => Change(null);
+    internal bool ChordDeviceConnected => keyRemap?.Connected == true;
+
+    internal void Refresh()
+    {
+        if (Exiting) return;
+        keyRemap?.Apply();
+        Change(null);
+    }
 
     internal async void Change(Func<HardwareBackend, string> action)
     {

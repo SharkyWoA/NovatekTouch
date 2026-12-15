@@ -9,7 +9,7 @@ public sealed partial class HomePage : Page
 {
     sealed record KeyOption(string Name, int Code);
 
-    static KeyOption[] KeyOptions = CreateKeyOptions();
+    readonly KeyOption[] keyOptions = CreateKeyOptions();
 
     static KeyOption[] CreateKeyOptions()
     {
@@ -63,12 +63,6 @@ public sealed partial class HomePage : Page
             bool on = HighResponse.IsOn;
             app.Change(_ => { HardwareBackend.SaveTouchHighResp(on); return null; });
         };
-        VolumeDownTarget.ItemsSource = KeyOptions;
-        VolumeUpTarget.ItemsSource = KeyOptions;
-        VolumeDownTarget.DisplayMemberPath = nameof(KeyOption.Name);
-        VolumeUpTarget.DisplayMemberPath = nameof(KeyOption.Name);
-        VolumeDownTarget.SelectedValuePath = nameof(KeyOption.Code);
-        VolumeUpTarget.SelectedValuePath = nameof(KeyOption.Code);
         VolumeDownTarget.SelectionChanged += (_, _) => UpdateKeyMap(false);
         VolumeUpTarget.SelectionChanged += (_, _) => UpdateKeyMap(true);
         foreach (var box in new[] { DownControl, DownAlt, DownShift, DownWindows })
@@ -122,19 +116,20 @@ public sealed partial class HomePage : Page
         RepairBtn.Content = Lang.T("修复图标间距", "Fix Icon Spacing");
         KeyMapSection.Text = Lang.T("按键映射", "Key Mapping");
         KeyMapEnabled.Header = Lang.T("启用组合键映射", "Enable key mapping");
-        KeyMapHint.Text = Lang.T("按住电源键并按音量键。单独按键会保留原有功能。", "Hold Power and press a volume key. Individual key presses keep their normal function.");
+        UpdateKeyMapHint();
         VolumeDownChord.Text = Lang.T("电源 + 音量减", "Power + Volume Down");
         VolumeUpChord.Text = Lang.T("电源 + 音量加", "Power + Volume Up");
         DownControl.Content = UpControl.Content = "Ctrl";
         DownAlt.Content = UpAlt.Content = "Alt";
         DownShift.Content = UpShift.Content = "Shift";
         DownWindows.Content = UpWindows.Content = "Win";
-        KeyOptions = CreateKeyOptions();
-        VolumeDownTarget.ItemsSource = KeyOptions;
-        VolumeUpTarget.ItemsSource = KeyOptions;
+        keyOptions[0] = new(Lang.T("无", "None"), 0);
+        var names = keyOptions.Select(option => option.Name).ToArray();
+        VolumeDownTarget.ItemsSource = names;
+        VolumeUpTarget.ItemsSource = names;
         KeyMapEnabled.IsOn = app.KeyMapping.Enabled;
-        VolumeDownTarget.SelectedValue = app.KeyMapping.VolumeDownKey;
-        VolumeUpTarget.SelectedValue = app.KeyMapping.VolumeUpKey;
+        VolumeDownTarget.SelectedIndex = Array.FindIndex(keyOptions, k => k.Code == app.KeyMapping.VolumeDownKey);
+        VolumeUpTarget.SelectedIndex = Array.FindIndex(keyOptions, k => k.Code == app.KeyMapping.VolumeUpKey);
         DownControl.IsChecked = (app.KeyMapping.VolumeDownModifiers & KeyRemapService.ModControl) != 0;
         DownAlt.IsChecked = (app.KeyMapping.VolumeDownModifiers & KeyRemapService.ModAlt) != 0;
         DownShift.IsChecked = (app.KeyMapping.VolumeDownModifiers & KeyRemapService.ModShift) != 0;
@@ -159,7 +154,7 @@ public sealed partial class HomePage : Page
                 (UpWindows.IsChecked == true ? KeyRemapService.ModWindows : 0);
             app.UpdateKeyMapping(config =>
             {
-                if (VolumeUpTarget.SelectedValue is int key) config.VolumeUpKey = key;
+                if (VolumeUpTarget.SelectedIndex >= 0) config.VolumeUpKey = keyOptions[VolumeUpTarget.SelectedIndex].Code;
                 config.VolumeUpModifiers = modifiers;
             });
         }
@@ -171,7 +166,7 @@ public sealed partial class HomePage : Page
                 (DownWindows.IsChecked == true ? KeyRemapService.ModWindows : 0);
             app.UpdateKeyMapping(config =>
             {
-                if (VolumeDownTarget.SelectedValue is int key) config.VolumeDownKey = key;
+                if (VolumeDownTarget.SelectedIndex >= 0) config.VolumeDownKey = keyOptions[VolumeDownTarget.SelectedIndex].Code;
                 config.VolumeDownModifiers = modifiers;
             });
         }
@@ -182,8 +177,16 @@ public sealed partial class HomePage : Page
         if (app.Stats is { } s) LiveStats.Text = $"{s.Cpu}      {s.Ram}      {s.Battery}";
     }
 
+    void UpdateKeyMapHint()
+    {
+        KeyMapHint.Text = app.KeyMapping.Mask != 0 && !app.ChordDeviceConnected
+            ? Lang.T("未连接到兼容的按键驱动。请检查 ShengKeys 2.3 或更高版本。", "No compatible button driver detected. Check for ShengKeys 2.3 or later.")
+            : Lang.T("按住电源键再按音量键。启用映射时，单按电源键会在松开时生效。", "Hold Power, then press a volume key. With mappings active, Power alone acts on release.");
+    }
+
     void Update()
     {
+        UpdateKeyMapHint();
         ErrorText.Text = app.HardwareError ?? "";
         ErrorText.Visibility = ErrorText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (app.Device is not { } d) return;
