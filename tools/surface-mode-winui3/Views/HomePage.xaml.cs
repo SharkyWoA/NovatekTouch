@@ -7,6 +7,26 @@ namespace ShengControlCenter;
 
 public sealed partial class HomePage : Page
 {
+    sealed record KeyOption(string Name, int Code);
+
+    static KeyOption[] KeyOptions = CreateKeyOptions();
+
+    static KeyOption[] CreateKeyOptions()
+    {
+        var options = new System.Collections.Generic.List<KeyOption>
+        {
+            new(Lang.T("无", "None"), 0), new("Print Screen", 0x2c), new("Escape", 0x1b),
+            new("Enter", 0x0d), new("Space", 0x20), new("Tab", 0x09), new("Backspace", 0x08),
+            new("Insert", 0x2d), new("Delete", 0x2e), new("Home", 0x24), new("End", 0x23),
+            new("Page Up", 0x21), new("Page Down", 0x22), new("Left", 0x25), new("Up", 0x26),
+            new("Right", 0x27), new("Down", 0x28)
+        };
+        for (int key = 0x30; key <= 0x39; key++) options.Add(new(((char)key).ToString(), key));
+        for (int key = 0x41; key <= 0x5a; key++) options.Add(new(((char)key).ToString(), key));
+        for (int key = 1; key <= 24; key++) options.Add(new($"F{key}", 0x6f + key));
+        return options.ToArray();
+    }
+
     readonly App app = App.Instance;
     readonly Pills area, light, posture, ogl;
     bool updating;
@@ -43,6 +63,28 @@ public sealed partial class HomePage : Page
             bool on = HighResponse.IsOn;
             app.Change(_ => { HardwareBackend.SaveTouchHighResp(on); return null; });
         };
+        VolumeDownTarget.ItemsSource = KeyOptions;
+        VolumeUpTarget.ItemsSource = KeyOptions;
+        VolumeDownTarget.DisplayMemberPath = nameof(KeyOption.Name);
+        VolumeUpTarget.DisplayMemberPath = nameof(KeyOption.Name);
+        VolumeDownTarget.SelectedValuePath = nameof(KeyOption.Code);
+        VolumeUpTarget.SelectedValuePath = nameof(KeyOption.Code);
+        VolumeDownTarget.SelectionChanged += (_, _) => UpdateKeyMap(false);
+        VolumeUpTarget.SelectionChanged += (_, _) => UpdateKeyMap(true);
+        foreach (var box in new[] { DownControl, DownAlt, DownShift, DownWindows })
+        {
+            box.Checked += (_, _) => UpdateKeyMap(false);
+            box.Unchecked += (_, _) => UpdateKeyMap(false);
+        }
+        foreach (var box in new[] { UpControl, UpAlt, UpShift, UpWindows })
+        {
+            box.Checked += (_, _) => UpdateKeyMap(true);
+            box.Unchecked += (_, _) => UpdateKeyMap(true);
+        }
+        KeyMapEnabled.Toggled += (_, _) =>
+        {
+            if (!updating) app.UpdateKeyMapping(config => config.Enabled = KeyMapEnabled.IsOn);
+        };
         app.DeviceChanged += Update;
         app.StatsChanged += ReadStats;
         app.SettingsChanged += ApplyLang;
@@ -78,9 +120,61 @@ public sealed partial class HomePage : Page
         BrightenBtn.Content = Lang.T("调亮 10%", "+10%");
         PostureBtn.Content = Lang.T("切换形态", "Toggle Posture");
         RepairBtn.Content = Lang.T("修复图标间距", "Fix Icon Spacing");
+        KeyMapSection.Text = Lang.T("按键映射", "Key Mapping");
+        KeyMapEnabled.Header = Lang.T("启用组合键映射", "Enable key mapping");
+        KeyMapHint.Text = Lang.T("按住电源键并按音量键。单独按键会保留原有功能。", "Hold Power and press a volume key. Individual key presses keep their normal function.");
+        VolumeDownChord.Text = Lang.T("电源 + 音量减", "Power + Volume Down");
+        VolumeUpChord.Text = Lang.T("电源 + 音量加", "Power + Volume Up");
+        DownControl.Content = UpControl.Content = "Ctrl";
+        DownAlt.Content = UpAlt.Content = "Alt";
+        DownShift.Content = UpShift.Content = "Shift";
+        DownWindows.Content = UpWindows.Content = "Win";
+        KeyOptions = CreateKeyOptions();
+        VolumeDownTarget.ItemsSource = KeyOptions;
+        VolumeUpTarget.ItemsSource = KeyOptions;
+        KeyMapEnabled.IsOn = app.KeyMapping.Enabled;
+        VolumeDownTarget.SelectedValue = app.KeyMapping.VolumeDownKey;
+        VolumeUpTarget.SelectedValue = app.KeyMapping.VolumeUpKey;
+        DownControl.IsChecked = (app.KeyMapping.VolumeDownModifiers & KeyRemapService.ModControl) != 0;
+        DownAlt.IsChecked = (app.KeyMapping.VolumeDownModifiers & KeyRemapService.ModAlt) != 0;
+        DownShift.IsChecked = (app.KeyMapping.VolumeDownModifiers & KeyRemapService.ModShift) != 0;
+        DownWindows.IsChecked = (app.KeyMapping.VolumeDownModifiers & KeyRemapService.ModWindows) != 0;
+        UpControl.IsChecked = (app.KeyMapping.VolumeUpModifiers & KeyRemapService.ModControl) != 0;
+        UpAlt.IsChecked = (app.KeyMapping.VolumeUpModifiers & KeyRemapService.ModAlt) != 0;
+        UpShift.IsChecked = (app.KeyMapping.VolumeUpModifiers & KeyRemapService.ModShift) != 0;
+        UpWindows.IsChecked = (app.KeyMapping.VolumeUpModifiers & KeyRemapService.ModWindows) != 0;
         posture.UpdateNames(PostureLabels);
         OglSection.Text = Lang.T("OpenGL 引擎", "OpenGL Engine");
         updating = false;
+    }
+
+    void UpdateKeyMap(bool volumeUp)
+    {
+        if (updating) return;
+        if (volumeUp)
+        {
+            int modifiers = (UpControl.IsChecked == true ? KeyRemapService.ModControl : 0) |
+                (UpAlt.IsChecked == true ? KeyRemapService.ModAlt : 0) |
+                (UpShift.IsChecked == true ? KeyRemapService.ModShift : 0) |
+                (UpWindows.IsChecked == true ? KeyRemapService.ModWindows : 0);
+            app.UpdateKeyMapping(config =>
+            {
+                if (VolumeUpTarget.SelectedValue is int key) config.VolumeUpKey = key;
+                config.VolumeUpModifiers = modifiers;
+            });
+        }
+        else
+        {
+            int modifiers = (DownControl.IsChecked == true ? KeyRemapService.ModControl : 0) |
+                (DownAlt.IsChecked == true ? KeyRemapService.ModAlt : 0) |
+                (DownShift.IsChecked == true ? KeyRemapService.ModShift : 0) |
+                (DownWindows.IsChecked == true ? KeyRemapService.ModWindows : 0);
+            app.UpdateKeyMapping(config =>
+            {
+                if (VolumeDownTarget.SelectedValue is int key) config.VolumeDownKey = key;
+                config.VolumeDownModifiers = modifiers;
+            });
+        }
     }
 
     void ReadStats()

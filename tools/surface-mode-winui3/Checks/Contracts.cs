@@ -35,6 +35,15 @@ Size(typeof(TelemetryBackend), "FILETIME", 8);
 Size(typeof(TelemetryBackend), "MEMORYSTATUSEX", 64);
 Size(typeof(TelemetryBackend), "SYSTEM_BATTERY_STATE", 32);
 Size(typeof(TelemetryBackend), "MODULEENTRY32W", 1080);
+Size(typeof(KeyRemapService), "LowLevelKeyboardData", 24);
+Size(typeof(KeyRemapService), "KeyboardInputData", 24);
+Size(typeof(KeyRemapService), "InputUnion", 32);
+Size(typeof(KeyRemapService), "Input", 40);
+var keyMapping = new KeyMappingConfig();
+Check(keyMapping.Enabled && keyMapping.VolumeDownKey == 0x2c && keyMapping.VolumeDownModifiers == 0,
+    "default Power + Volume Down mapping");
+Check(keyMapping.VolumeUpKey == 0x73 && keyMapping.VolumeUpModifiers == KeyRemapService.ModAlt,
+    "default Power + Volume Up mapping");
 
 // Verify official default EQ preset (QcomAudio v2.4.3+ dax-default.xml 7-stage, 0 dB tweeter trim, DSP effects OFF)
 // and custom readback round-trip across the 312-byte kernel ABI in both ZH and EN modes.
