@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using ShengAudioEq;
+using ShengControlCenter;
 using ShengFpsHud;
 using ShengGraphicsCompat;
 

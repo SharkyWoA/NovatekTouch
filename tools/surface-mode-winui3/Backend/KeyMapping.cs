@@ -7,7 +7,7 @@ internal sealed class KeyMappingConfig
 {
     internal bool Enabled = true;
     internal int VolumeDownKey = 0x2c;
-    internal int VolumeDownModifiers;
+    internal int VolumeDownModifiers = 0;
     internal int VolumeUpKey = 0x73;
     internal int VolumeUpModifiers = KeyRemapService.ModAlt;
 }
