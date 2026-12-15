@@ -20,6 +20,7 @@ public partial class App : Application
         "WinSheng", "ui_settings.ini");
     readonly int initialRequest;
     TrayIconService tray;
+    KeyRemapService keyRemap;
     TrayFlyoutWindow flyout;
     FpsHudWindow overlay;
     MainWindow main;
@@ -28,6 +29,7 @@ public partial class App : Application
     internal bool Exiting { get; private set; }
     internal HardwareBackend.State Device { get; private set; }
     internal TelemetryBackend.Reading Stats { get; private set; }
+    internal readonly KeyMappingConfig KeyMapping = new();
     internal event Action DeviceChanged, StatsChanged, SettingsChanged;
     internal string HardwareError { get; private set; }
     internal bool OglBusy { get; private set; }
@@ -50,6 +52,11 @@ public partial class App : Application
                 else if (line.Equals("Theme=Light", StringComparison.OrdinalIgnoreCase)) Config.IsDark = false;
                 else if (line.Equals("Lang=zh", StringComparison.OrdinalIgnoreCase)) Lang.SetZh(true);
                 else if (line.Equals("Lang=en", StringComparison.OrdinalIgnoreCase)) Lang.SetZh(false);
+                else if (line.Equals("KeyMapEnabled=false", StringComparison.OrdinalIgnoreCase)) KeyMapping.Enabled = false;
+                else if (line.StartsWith("VolumeDownKey=", StringComparison.OrdinalIgnoreCase) && int.TryParse(line.AsSpan(14), out int downKey) && downKey is >= 0 and <= 0xff) KeyMapping.VolumeDownKey = downKey;
+                else if (line.StartsWith("VolumeDownModifiers=", StringComparison.OrdinalIgnoreCase) && int.TryParse(line.AsSpan(20), out int downModifiers)) KeyMapping.VolumeDownModifiers = downModifiers & 15;
+                else if (line.StartsWith("VolumeUpKey=", StringComparison.OrdinalIgnoreCase) && int.TryParse(line.AsSpan(12), out int upKey) && upKey is >= 0 and <= 0xff) KeyMapping.VolumeUpKey = upKey;
+                else if (line.StartsWith("VolumeUpModifiers=", StringComparison.OrdinalIgnoreCase) && int.TryParse(line.AsSpan(18), out int upModifiers)) KeyMapping.VolumeUpModifiers = upModifiers & 15;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -58,6 +65,7 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         main = new MainWindow();
+        keyRemap = new KeyRemapService(KeyMapping);
         tray = new TrayIconService(Launch, ToggleFlyout, Refresh, OnDisplayChanged, ExitApp);
         sampling = Timer(400, Sample);
         syncing = Timer(3000, Refresh);
@@ -214,23 +222,38 @@ public partial class App : Application
 
     internal void ApplySettings(bool saveUi = false)
     {
-        if (saveUi)
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(settings));
-                File.WriteAllText(settings, $"Theme={Theme}\r\nLang={(Lang.IsZh ? "zh" : "en")}");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                HardwareError = Lang.T("无法保存设置 ", "Failed to save settings ") + ex.Message;
-                DeviceChanged?.Invoke();
-            }
-        }
+        if (saveUi) SaveUiSettings();
         Config.Save();
         SettingsChanged?.Invoke();
         if (Config.Enabled) EnsureOverlay();
         else overlay?.AppWindow.Hide();
+    }
+
+    internal void UpdateKeyMapping(Action<KeyMappingConfig> update)
+    {
+        update(KeyMapping);
+        keyRemap?.Apply(true);
+        SaveUiSettings();
+        SettingsChanged?.Invoke();
+        DeviceChanged?.Invoke();
+    }
+
+    void SaveUiSettings()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(settings));
+            File.WriteAllText(settings,
+                $"Theme={Theme}\r\nLang={(Lang.IsZh ? "zh" : "en")}\r\n" +
+                $"KeyMapEnabled={KeyMapping.Enabled}\r\n" +
+                $"VolumeDownKey={KeyMapping.VolumeDownKey}\r\nVolumeDownModifiers={KeyMapping.VolumeDownModifiers}\r\n" +
+                $"VolumeUpKey={KeyMapping.VolumeUpKey}\r\nVolumeUpModifiers={KeyMapping.VolumeUpModifiers}\r\n");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            HardwareError = Lang.T("无法保存设置 ", "Failed to save settings ") + ex.Message;
+            DeviceChanged?.Invoke();
+        }
     }
 
     async void Sample()
@@ -248,7 +271,14 @@ public partial class App : Application
         finally { samplingNow = false; }
     }
 
-    internal void Refresh() => Change(null);
+    internal bool ChordDeviceConnected => keyRemap?.Connected == true;
+
+    internal void Refresh()
+    {
+        if (Exiting) return;
+        keyRemap?.Apply();
+        Change(null);
+    }
 
     internal async void Change(Func<HardwareBackend, string> action)
     {
@@ -307,6 +337,7 @@ public partial class App : Application
         sampling.Stop();
         syncing.Stop();
         telemetry.Stop();
+        keyRemap?.Dispose();
         tray.Dispose();
         main.Flush();
         overlay?.DisposeWindow();

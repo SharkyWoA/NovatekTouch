@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using ShengAudioEq;
+using ShengControlCenter;
 using ShengFpsHud;
 using ShengGraphicsCompat;
 
@@ -35,6 +36,24 @@ Size(typeof(TelemetryBackend), "FILETIME", 8);
 Size(typeof(TelemetryBackend), "MEMORYSTATUSEX", 64);
 Size(typeof(TelemetryBackend), "SYSTEM_BATTERY_STATE", 32);
 Size(typeof(TelemetryBackend), "MODULEENTRY32W", 1080);
+Size(typeof(KeyRemapService), "KeyboardInputData", 24);
+Size(typeof(KeyRemapService), "InputUnion", 32);
+Size(typeof(KeyRemapService), "Input", 40);
+var keyMapping = new KeyMappingConfig();
+Check(keyMapping.Enabled && keyMapping.VolumeDownKey == 0x2c && keyMapping.VolumeDownModifiers == 0,
+    "default Power + Volume Down mapping");
+Check(keyMapping.VolumeUpKey == 0x73 && keyMapping.VolumeUpModifiers == KeyRemapService.ModAlt,
+    "default Power + Volume Up mapping");
+Check(keyMapping.Mask == 3 && keyMapping.Resolve(3, 2) == (0x2c, 0) &&
+    keyMapping.Resolve(3, 1) == (0x73, 1), "ShengKeys chord reports");
+Check(keyMapping.Resolve(2, 1) == default && keyMapping.Resolve(3, 3) == default, "ignore unrelated reports");
+keyMapping.VolumeUpKey = 0;
+keyMapping.VolumeDownKey = 0x53;
+keyMapping.VolumeDownModifiers = KeyRemapService.ModWindows | KeyRemapService.ModShift;
+Check(keyMapping.Mask == 2 && keyMapping.Resolve(3, 1) == default &&
+    keyMapping.Resolve(3, 2) == (0x53, 12), "custom shortcut and unmapped key");
+keyMapping.Enabled = false;
+Check(keyMapping.Mask == 0 && keyMapping.Resolve(3, 2) == default, "disabled mappings");
 
 // Verify official default EQ preset (QcomAudio v2.4.3+ dax-default.xml 7-stage, 0 dB tweeter trim, DSP effects OFF)
 // and custom readback round-trip across the 312-byte kernel ABI in both ZH and EN modes.

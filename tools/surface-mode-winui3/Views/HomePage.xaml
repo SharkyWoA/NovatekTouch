@@ -59,6 +59,29 @@
    </Border>
    <Border Style="{StaticResource Card}">
     <StackPanel Spacing="10">
+     <TextBlock x:Name="KeyMapSection" Style="{StaticResource Section}"/>
+     <ToggleSwitch x:Name="KeyMapEnabled"/>
+     <TextBlock x:Name="KeyMapHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+     <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="VolumeDownChord" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      <ComboBox x:Name="VolumeDownTarget" Grid.Column="1" MinWidth="150"/>
+      <CheckBox x:Name="DownControl" MinWidth="0" Grid.Column="2"/>
+      <CheckBox x:Name="DownAlt" MinWidth="0" Grid.Column="3"/>
+      <CheckBox x:Name="DownShift" MinWidth="0" Grid.Column="4"/>
+      <CheckBox x:Name="DownWindows" MinWidth="0" Grid.Column="5"/>
+     </Grid>
+     <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="VolumeUpChord" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      <ComboBox x:Name="VolumeUpTarget" Grid.Column="1" MinWidth="150"/>
+      <CheckBox x:Name="UpControl" MinWidth="0" Grid.Column="2"/>
+      <CheckBox x:Name="UpAlt" MinWidth="0" Grid.Column="3"/>
+      <CheckBox x:Name="UpShift" MinWidth="0" Grid.Column="4"/>
+      <CheckBox x:Name="UpWindows" MinWidth="0" Grid.Column="5"/>
+     </Grid>
+    </StackPanel>
+   </Border>
+   <Border Style="{StaticResource Card}">
+    <StackPanel Spacing="10">
      <TextBlock x:Name="OglSection" Style="{StaticResource Section}"/>
      <Grid x:Name="OglEngine"/>
     </StackPanel>
