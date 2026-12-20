@@ -30,6 +30,8 @@
     <Grid x:Name="Surface"/>
     <TextBlock x:Name="PerfHeader" FontWeight="SemiBold"/>
     <Grid x:Name="Performance"/>
+    <TextBlock x:Name="ThermalHeader" FontWeight="SemiBold"/>
+    <Grid x:Name="Thermal"/>
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
      <TextBlock x:Name="HudHeader" VerticalAlignment="Center" FontWeight="SemiBold"/>
      <ToggleSwitch x:Name="Master" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"/>

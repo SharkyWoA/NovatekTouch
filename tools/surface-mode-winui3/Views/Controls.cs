@@ -83,6 +83,9 @@ internal sealed class QuickSettings : IDisposable
     internal static string[] Tiers => Lang.IsZh
         ? new[] { "省电", "均衡", "性能" }
         : new[] { "Power Saver", "Balanced", "Performance" };
+    internal static string[] Thermals => Lang.IsZh
+        ? new[] { "保守", "均衡", "激进" }
+        : new[] { "Conservative", "Balanced", "Aggressive" };
     internal static string[] Scalings => Lang.IsZh
         ? new[] { "保持比例", "拉伸铺满" }
         : new[] { "Aspect Fit", "Stretch" };
@@ -90,10 +93,10 @@ internal sealed class QuickSettings : IDisposable
         ? new[] { "关闭", "触摸板", "数位板" }
         : new[] { "Off", "Touchpad", "Pen Tablet" };
 
-    readonly Pills modes, rates, scaling, topology, surfaces, tiers;
+    readonly Pills modes, rates, scaling, topology, surfaces, tiers, thermals;
     readonly TextBlock outputHint;
 
-    internal QuickSettings(Grid display, Grid refresh, Grid scale, Grid output, Grid surface, Grid perf, bool compact, TextBlock outputHint = null)
+    internal QuickSettings(Grid display, Grid refresh, Grid scale, Grid output, Grid surface, Grid perf, Grid thermal, bool compact, TextBlock outputHint = null)
     {
         this.outputHint = outputHint;
         var app = App.Instance;
@@ -109,6 +112,7 @@ internal sealed class QuickSettings : IDisposable
             return null;
         }));
         tiers = new(perf, Tiers, i => app.Change(_ => HardwareBackend.SetTier(i)));
+        thermals = new(thermal, Thermals, i => app.Change(_ => HardwareBackend.SetThermal(i)));
         app.DeviceChanged += Update;
         app.SettingsChanged += ApplyLang;
         UpdateOutputHint();
@@ -127,6 +131,7 @@ internal sealed class QuickSettings : IDisposable
         topology.UpdateNames(Outputs);
         surfaces.UpdateNames(SurfaceNames);
         tiers.UpdateNames(Tiers);
+        thermals.UpdateNames(Thermals);
         UpdateOutputHint();
     }
 
@@ -150,6 +155,7 @@ internal sealed class QuickSettings : IDisposable
         UpdateOutputHint();
         surfaces.Select(d.Mode);
         tiers.Select(d.Tier);
+        thermals.Select(d.Thermal);
     }
 }
 
