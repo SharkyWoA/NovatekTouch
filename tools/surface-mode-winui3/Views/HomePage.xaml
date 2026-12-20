@@ -25,6 +25,8 @@
      <TextBlock x:Name="PerfSection" Style="{StaticResource Section}"/>
      <TextBlock x:Name="LiveStats" FontSize="16" TextWrapping="Wrap"/>
      <Grid x:Name="Performance"/>
+     <TextBlock x:Name="ThermalHeader" FontWeight="SemiBold"/>
+     <Grid x:Name="Thermal"/>
     </StackPanel>
    </Border>
    <Border Style="{StaticResource Card}">

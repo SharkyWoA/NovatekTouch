@@ -23,8 +23,11 @@ internal sealed class HardwareBackend {
     const string RegTouchpadSmooth = "TouchpadSmooth";
     const string RegTouchHighResp = "TouchHighResponse";
     const string RegPrimeCapKhz = "PrimeCapKhz";
+    const string RegThermalProfile = "ThermalProfile";
     const uint IoctlPerfSetPrimeCap = 0x80002018U;
     const uint IoctlPerfGetPrimeCap = 0x8000201CU;
+    const uint IoctlPerfSetThermalProfile = 0x80002020U;
+    const uint IoctlPerfGetThermalProfile = 0x80002024U;
     const uint PrimeCapFull = 0U;          // 3.19 GHz uncapped
     const uint PrimeCapBalanced = 2726400U; // 2.73 GHz (drops 1 L3 tier 1689->1478 MHz)
     const uint PrimeCapQuiet = 2342400U;    // 2.34 GHz quiet/battery
@@ -747,6 +750,56 @@ internal sealed class HardwareBackend {
                 byte[] buf = BitConverter.GetBytes(capKhz);
                 int ret;
                 return DeviceIoControl(h, IoctlPerfSetPrimeCap, buf, 4, null, 0, out ret, IntPtr.Zero);
+            }
+        } catch {
+            return false;
+        }
+    }
+
+    static int LoadSavedThermalProfile() {
+        try {
+            using (var k = Registry.CurrentUser.OpenSubKey(RegPath)) {
+                if (k != null) {
+                    object v = k.GetValue(RegThermalProfile);
+                    if (v is int iv && iv >= 0 && iv <= 2) return iv;
+                }
+            }
+        } catch {}
+        return 0; // Default: Conservative (existing thresholds)
+    }
+
+    static void SaveThermalProfile(int profile) {
+        try {
+            using (var k = Registry.CurrentUser.CreateSubKey(RegPath)) {
+                if (k != null) k.SetValue(RegThermalProfile, Math.Clamp(profile, 0, 2), RegistryValueKind.DWord);
+            }
+        } catch {}
+    }
+
+    static bool PushThermalProfileToDriver(int profile) {
+        try {
+            using (var h = CreateFile(@"\\.\SM8550Perf", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+                if (h.IsInvalid) return false;
+                byte[] buf = BitConverter.GetBytes((uint)Math.Clamp(profile, 0, 2));
+                int ret;
+                return DeviceIoControl(h, IoctlPerfSetThermalProfile, buf, 4, null, 0, out ret, IntPtr.Zero);
+            }
+        } catch {
+            return false;
+        }
+    }
+
+    static bool ReadThermalProfileFromDriver(out int profile) {
+        profile = 0;
+        try {
+            using (var h = CreateFile(@"\\.\SM8550Perf", 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+                if (h.IsInvalid) return false;
+                byte[] buf = new byte[4];
+                int ret;
+                if (!DeviceIoControl(h, IoctlPerfGetThermalProfile, null, 0, buf, 4, out ret, IntPtr.Zero) || ret < 4) return false;
+                uint v = BitConverter.ToUInt32(buf, 0);
+                profile = v <= 2U ? (int)v : 0;
+                return true;
             }
         } catch {
             return false;
@@ -1549,7 +1602,7 @@ internal sealed class HardwareBackend {
 
     internal sealed record State(int Width, int Height, int Rate, int Rotation, int TopologyIndex,
         bool HasExternalDisplay, bool StretchFill,
-        int Tier, bool PerfOnline, int Mode, string Surface, int Area, bool HighResponse,
+        int Tier, int Thermal, bool PerfOnline, int Mode, string Surface, int Area, bool HighResponse,
         int Middle, int Lower, int Backlight, bool Attached, bool TouchpadSmooth, int Posture, string PostureName,
         ShengGraphicsCompat.OpenGlEngineState Graphics);
 
@@ -1588,6 +1641,12 @@ internal sealed class HardwareBackend {
         return PushPrimeCapToDriver(cap) ? null : Lang.T("已保存，等待 SM8550Perf 驱动", "Saved; waiting for SM8550Perf driver");
     }
 
+    internal static string SetThermal(int profile) {
+        int clamped = Math.Clamp(profile, 0, 2);
+        SaveThermalProfile(clamped);
+        return PushThermalProfileToDriver(clamped) ? null : Lang.T("已保存，等待 SM8550Perf 驱动", "Saved; waiting for SM8550Perf driver");
+    }
+
     // Called serially from the hardware queue, including on display and keyboard changes.
     internal State Sync() {
         int saved = LoadSavedKbdBacklight();
@@ -1620,6 +1679,12 @@ internal sealed class HardwareBackend {
         if (!online) cap = target;
         int tier = cap == 0 || cap >= 3000000 ? 2 : cap >= 2500000 ? 1 : 0;
 
+        int targetThermal = LoadSavedThermalProfile();
+        bool thermalOnline = ReadThermalProfileFromDriver(out int thermal);
+        if (thermalOnline && targetThermal != thermal && PushThermalProfileToDriver(targetThermal))
+            thermalOnline = ReadThermalProfileFromDriver(out thermal);
+        if (!thermalOnline) thermal = targetThermal;
+
         var dm = CurrentDisplay();
         QueryPrimaryPixels(out int w, out int h);
         int mode = LoadSavedMode(), area = LoadSavedAreaPct();
@@ -1633,7 +1698,7 @@ internal sealed class HardwareBackend {
         bool hasExternal = HasExternalDisplay();
         int topo = Topology();
         if (!hasExternal && topo < 0) topo = 0;
-        return new(w, h, dm.dmDisplayFrequency, dm.dmDisplayOrientation, topo, hasExternal, stretch, tier, online,
+        return new(w, h, dm.dmDisplayFrequency, dm.dmDisplayOrientation, topo, hasExternal, stretch, tier, thermal, online,
             mode, surface, area, LoadSavedTouchHighResp(),
             LoadPenButtonAction(RegPenMiddle, PenActionBarrel), LoadPenButtonAction(RegPenLower, PenActionShortcut),
             brightness, attached, savedSmooth, policy, PostureStateLabel(slate), ShengGraphicsCompat.CompatManager.ReadOpenGlState());
