@@ -242,19 +242,19 @@ internal sealed class HardwareBackend {
         return null;
     }
 
-    static bool IsBacklightHidCollection(string path) {
+    static bool MatchesHid(string path, ushort vendor, ushort product, ushort page, ushort usage, int inputSize) {
         using (var h = CreateFile(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
             if (h.IsInvalid) return false;
             var attrs = new HIDD_ATTRIBUTES { Size = Marshal.SizeOf(typeof(HIDD_ATTRIBUTES)) };
             if (!HidD_GetAttributes(h, ref attrs)) return false;
-            if (attrs.VendorID != NanosicVendorId || attrs.ProductID != NanosicProductId) return false;
+            if (attrs.VendorID != vendor || attrs.ProductID != product) return false;
             IntPtr ppd;
             if (!HidD_GetPreparsedData(h, out ppd) || ppd == IntPtr.Zero) return false;
             try {
                 HIDP_CAPS caps;
                 if (HidP_GetCaps(ppd, out caps) != 0x00110000) return false; // HIDP_STATUS_SUCCESS
-                return caps.UsagePage == NanosicBacklightUsagePage
-                    && caps.Usage == NanosicBacklightUsage
+                return caps.UsagePage == page && caps.Usage == usage
+                    && (inputSize == 0 || caps.InputReportByteLength == inputSize)
                     && caps.FeatureReportByteLength >= 2;
             } finally {
                 HidD_FreePreparsedData(ppd);
@@ -262,7 +262,7 @@ internal sealed class HardwareBackend {
         }
     }
 
-    static string FindBacklightHidPath() {
+    static string FindHidPath(ushort vendor, ushort product, ushort page, ushort usage, int inputSize) {
         Guid g = HidGuid;
         IntPtr info = SetupDiGetClassDevs(ref g, IntPtr.Zero, IntPtr.Zero, 0x12);
         if (info == IntPtr.Zero || info == new IntPtr(-1)) return null;
@@ -277,7 +277,7 @@ internal sealed class HardwareBackend {
                     Marshal.WriteInt32(buf, IntPtr.Size == 8 ? 8 : 6);
                     if (SetupDiGetDeviceInterfaceDetail(info, ref data, buf, req, out req, IntPtr.Zero)) {
                         string path = Marshal.PtrToStringUni(IntPtr.Add(buf, 4));
-                        if (path != null && IsBacklightHidCollection(path)) {
+                        if (path != null && MatchesHid(path, vendor, product, page, usage, inputSize)) {
                             return path;
                         }
                     }
@@ -289,6 +289,23 @@ internal sealed class HardwareBackend {
             SetupDiDestroyDeviceInfoList(info);
         }
         return null;
+    }
+
+    static string FindBacklightHidPath() => FindHidPath(NanosicVendorId, NanosicProductId,
+        NanosicBacklightUsagePage, NanosicBacklightUsage, 0);
+
+    internal static SafeFileHandle OpenChordDevice() {
+        string path = FindHidPath(0x2717, 0x5850, 0xFF58, 1, 2);
+        if (path == null) return null;
+        var handle = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+        if (!handle.IsInvalid) return handle;
+        handle.Dispose();
+        return null;
+    }
+
+    internal static bool SetChordFeature(SafeFileHandle handle, byte[] report) {
+        if (handle == null || handle.IsInvalid || handle.IsClosed || report == null || report.Length < 2) return false;
+        return HidD_SetFeature(handle, report, report.Length);
     }
 
     static SafeFileHandle OpenHidForFeature(string path) {

@@ -197,10 +197,17 @@ internal sealed class TelemetryBackend {
         public double MsGpu;
     }
 
+    const int SampleRingCapacity = 512;
     readonly object dataLock = new object();
-    readonly List<FrameSample> samples = new List<FrameSample>(512);
+    readonly FrameSample[] sampleRing = new FrameSample[SampleRingCapacity];
+    int ringHead, ringCount;
+    readonly List<FrameSample> recentBuf = new List<FrameSample>(256);
+    readonly List<double> ftBuf = new List<double>(128);
+    readonly Dictionary<int, int> pidCounts = new Dictionary<int, int>(8);
     readonly Queue<double> graphHistory = new Queue<double>(MaxGraphPoints);
     const int MaxGraphPoints = 48;
+    readonly int selfPid = Environment.ProcessId;
+    string lastParsedApp = "", lastParsedRt = "", lastParsedMode = "";
 
     volatile bool running;
     Process pmProc;
@@ -240,21 +247,32 @@ internal sealed class TelemetryBackend {
         }
     }
 
-    static bool IsIgnoredSystemApp(string app) {
-        if (string.IsNullOrEmpty(app)) return true;
-        string low = app.ToLowerInvariant();
-        return low == "shengcontrolcenter.exe" || low == "dwm.exe" || low == "explorer.exe" || low == "shengsurfacemode.exe"
-            || low == "shellexperiencehost.exe" || low == "startmenuexperiencehost.exe"
-            || low == "textinputhost.exe" || low == "searchhost.exe" || low == "tabtip.exe"
-            || low == "tabtip32.exe";
+    static bool IsIgnoredSystemApp(ReadOnlySpan<char> app) {
+        if (app.IsEmpty) return true;
+        return app.Equals("shengcontrolcenter.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("dwm.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("shengsurfacemode.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("shellexperiencehost.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("startmenuexperiencehost.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("textinputhost.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("searchhost.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("tabtip.exe", StringComparison.OrdinalIgnoreCase)
+            || app.Equals("tabtip32.exe", StringComparison.OrdinalIgnoreCase);
     }
 
-    static double ParseDoubleSafe(string[] cols, int idx) {
-        if (idx < 0 || idx >= cols.Length) return -1.0;
-        string s = cols[idx];
-        if (string.IsNullOrEmpty(s) || s == "NA") return -1.0;
-        double v;
-        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : -1.0;
+    static bool IsIgnoredSystemApp(string app) => IsIgnoredSystemApp(app.AsSpan());
+
+    static double ParseDoubleSpan(ReadOnlySpan<char> s) {
+        if (s.IsEmpty || s.Equals("NA", StringComparison.OrdinalIgnoreCase)) return -1.0;
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : -1.0;
+    }
+
+    static string InternSpan(ReadOnlySpan<char> span, ref string cached) {
+        if (span.IsEmpty) return "";
+        if (cached.Length == span.Length && span.Equals(cached, StringComparison.Ordinal)) return cached;
+        cached = span.ToString();
+        return cached;
     }
 
     static List<string> EnumLoadedModuleNames(int pid) {
@@ -345,7 +363,12 @@ internal sealed class TelemetryBackend {
             try {
                 var psi = new ProcessStartInfo();
                 psi.FileName = PresentMonPath;
-                psi.Arguments = "--output_stdout --stop_existing_session --no_console_stats";
+                // Exclude desktop/shell/overlay noise and drop input tracking inside PresentMon itself
+                // so the kernel ETW consumer and stdout pipe never burn CPU on our own HUD or DWM.
+                psi.Arguments = "--output_stdout --stop_existing_session --no_console_stats --no_track_input"
+                    + " --exclude ShengControlCenter.exe --exclude dwm.exe --exclude explorer.exe"
+                    + " --exclude ShellExperienceHost.exe --exclude StartMenuExperienceHost.exe"
+                    + " --exclude TextInputHost.exe --exclude SearchHost.exe --exclude TabTip.exe --exclude TabTip32.exe";
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.RedirectStandardOutput = true;
@@ -361,30 +384,57 @@ internal sealed class TelemetryBackend {
                 string line;
                 while (running && (line = p.StandardOutput.ReadLine()) != null) {
                     if (line.Length == 0) continue;
-                    string[] cols = line.Split(',');
+                    ReadOnlySpan<char> span = line.AsSpan();
                     if (idxMsBetween < 0) {
-                        for (int i = 0; i < cols.Length; i++) {
-                            string h = cols[i].Trim();
-                            if (h.Equals("Application", StringComparison.OrdinalIgnoreCase)) idxApp = i;
-                            else if (h.Equals("ProcessID", StringComparison.OrdinalIgnoreCase)) idxPid = i;
-                            else if (h.Equals("PresentRuntime", StringComparison.OrdinalIgnoreCase)) idxRt = i;
-                            else if (h.Equals("PresentMode", StringComparison.OrdinalIgnoreCase)) idxMode = i;
-                            else if (h.Equals("MsBetweenPresents", StringComparison.OrdinalIgnoreCase)) idxMsBetween = i;
-                            else if (h.Equals("MsCPUBusy", StringComparison.OrdinalIgnoreCase)) idxCpu = i;
-                            else if (h.Equals("MsGPUBusy", StringComparison.OrdinalIgnoreCase)) idxGpu = i;
+                        int col = 0, start = 0;
+                        for (int i = 0; i <= span.Length; i++) {
+                            if (i == span.Length || span[i] == ',') {
+                                ReadOnlySpan<char> h = span.Slice(start, i - start).Trim();
+                                if (h.Equals("Application", StringComparison.OrdinalIgnoreCase)) idxApp = col;
+                                else if (h.Equals("ProcessID", StringComparison.OrdinalIgnoreCase)) idxPid = col;
+                                else if (h.Equals("PresentRuntime", StringComparison.OrdinalIgnoreCase)) idxRt = col;
+                                else if (h.Equals("PresentMode", StringComparison.OrdinalIgnoreCase)) idxMode = col;
+                                else if (h.Equals("MsBetweenPresents", StringComparison.OrdinalIgnoreCase)) idxMsBetween = col;
+                                else if (h.Equals("MsCPUBusy", StringComparison.OrdinalIgnoreCase)) idxCpu = col;
+                                else if (h.Equals("MsGPUBusy", StringComparison.OrdinalIgnoreCase)) idxGpu = col;
+                                col++;
+                                start = i + 1;
+                            }
                         }
                         continue;
                     }
-                    double ms = ParseDoubleSafe(cols, idxMsBetween);
+
+                    // Single-pass extraction of only the needed columns (zero Split/Trim allocations).
+                    ReadOnlySpan<char> fApp = default, fPid = default, fRt = default, fMode = default;
+                    ReadOnlySpan<char> fMs = default, fCpu = default, fGpu = default;
+                    int cIdx = 0, cStart = 0;
+                    for (int i = 0; i <= span.Length; i++) {
+                        if (i == span.Length || span[i] == ',') {
+                            ReadOnlySpan<char> f = span.Slice(cStart, i - cStart).Trim();
+                            if (cIdx == idxApp) fApp = f;
+                            else if (cIdx == idxPid) fPid = f;
+                            else if (cIdx == idxRt) fRt = f;
+                            else if (cIdx == idxMode) fMode = f;
+                            else if (cIdx == idxMsBetween) fMs = f;
+                            else if (cIdx == idxCpu) fCpu = f;
+                            else if (cIdx == idxGpu) fGpu = f;
+                            cIdx++;
+                            cStart = i + 1;
+                        }
+                    }
+
+                    double ms = ParseDoubleSpan(fMs);
                     if (ms <= 0.05 || ms > 5000.0) continue;
 
                     int pid = 0;
-                    if (idxPid >= 0 && idxPid < cols.Length) int.TryParse(cols[idxPid], out pid);
-                    string app = (idxApp >= 0 && idxApp < cols.Length) ? cols[idxApp].Trim() : "";
-                    string rt = (idxRt >= 0 && idxRt < cols.Length) ? cols[idxRt].Trim() : "";
-                    string pmode = (idxMode >= 0 && idxMode < cols.Length) ? cols[idxMode].Trim() : "";
-                    double cpuMs = ParseDoubleSafe(cols, idxCpu);
-                    double gpuMs = ParseDoubleSafe(cols, idxGpu);
+                    if (!fPid.IsEmpty) int.TryParse(fPid, NumberStyles.Integer, CultureInfo.InvariantCulture, out pid);
+                    if (pid == selfPid || IsIgnoredSystemApp(fApp)) continue;
+
+                    string app = InternSpan(fApp, ref lastParsedApp);
+                    string rt = InternSpan(fRt, ref lastParsedRt);
+                    string pmode = InternSpan(fMode, ref lastParsedMode);
+                    double cpuMs = ParseDoubleSpan(fCpu);
+                    double gpuMs = ParseDoubleSpan(fGpu);
 
                     var sample = new FrameSample {
                         TickMs = Environment.TickCount64,
@@ -398,8 +448,10 @@ internal sealed class TelemetryBackend {
                     };
 
                     lock (dataLock) {
-                        samples.Add(sample);
-                        if (samples.Count > 1200) samples.RemoveRange(0, samples.Count - 800);
+                        int writeIdx = (ringHead + ringCount) % SampleRingCapacity;
+                        sampleRing[writeIdx] = sample;
+                        if (ringCount < SampleRingCapacity) ringCount++;
+                        else ringHead = (ringHead + 1) % SampleRingCapacity;
                     }
                 }
                 StopPresentMonProcess();
@@ -463,17 +515,19 @@ internal sealed class TelemetryBackend {
             if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out fgPid);
         } catch {}
 
-        List<FrameSample> recent = new List<FrameSample>(256);
+        recentBuf.Clear();
         lock (dataLock) {
-            int keepFrom = 0;
-            for (int i = 0; i < samples.Count; i++) {
-                long age = unchecked(now - samples[i].TickMs);
-                if (age >= 0 && age <= 1200) { keepFrom = i; break; }
-                keepFrom = i + 1;
+            while (ringCount > 0) {
+                long age = unchecked(now - sampleRing[ringHead].TickMs);
+                if (age >= 0 && age <= 1200) break;
+                ringHead = (ringHead + 1) % SampleRingCapacity;
+                ringCount--;
             }
-            if (keepFrom > 0 && keepFrom <= samples.Count) samples.RemoveRange(0, keepFrom);
-            recent.AddRange(samples);
+            for (int i = 0; i < ringCount; i++) {
+                recentBuf.Add(sampleRing[(ringHead + i) % SampleRingCapacity]);
+            }
         }
+        var recent = recentBuf;
 
         if (recent.Count == 0) {
             hasLiveFrames = false;
@@ -493,14 +547,14 @@ internal sealed class TelemetryBackend {
             }
         }
         if (chosenPid == 0) {
-            var counts = new Dictionary<int, int>();
+            pidCounts.Clear();
             int bestPid = 0, bestCount = 0;
             for (int i = 0; i < recent.Count; i++) {
                 if (IsIgnoredSystemApp(recent[i].App)) continue;
                 int c;
-                counts.TryGetValue(recent[i].Pid, out c);
+                pidCounts.TryGetValue(recent[i].Pid, out c);
                 c++;
-                counts[recent[i].Pid] = c;
+                pidCounts[recent[i].Pid] = c;
                 if (c > bestCount) { bestCount = c; bestPid = recent[i].Pid; }
             }
             chosenPid = bestPid;
@@ -508,7 +562,7 @@ internal sealed class TelemetryBackend {
         if (chosenPid == 0) {
             // Never report our own preview or overlay as the active application.
             for (int i = recent.Count - 1; i >= 0; i--) {
-                if (recent[i].Pid == Environment.ProcessId) continue;
+                if (recent[i].Pid == selfPid) continue;
                 chosenPid = recent[i].Pid;
                 break;
             }
@@ -520,7 +574,8 @@ internal sealed class TelemetryBackend {
             }
         }
 
-        var ftList = new List<double>(128);
+        ftBuf.Clear();
+        var ftList = ftBuf;
         double sumMs = 0, sumGpu = 0, sumCpu = 0;
         int cntGpu = 0, cntCpu = 0;
         string appName = "", pMode = "", rt = "";
@@ -601,22 +656,28 @@ internal sealed class TelemetryBackend {
             } else if (!capture && running) {
                 running = false;
                 StopPresentMonProcess();
-                lock (dataLock) samples.Clear();
+                lock (dataLock) { ringHead = 0; ringCount = 0; }
             }
         }
-        if (tickCounter++ % 2 == 0) SampleSystemStats();
-        if (capture) ComputeMetrics();
-        else { hasLiveFrames = false; graphHistory.Clear(); }
+        if (capture) {
+            if (tickCounter++ % 2 == 0) SampleSystemStats();
+            ComputeMetrics();
+        } else {
+            if (tickCounter++ % 4 == 0) SampleSystemStats();
+            hasLiveFrames = false;
+            graphHistory.Clear();
+        }
         string Ms(double ms) => hasLiveFrames && ms >= 0 ? $"{ms:0.0} ms" : "--";
         string power = batPct < 0 ? Lang.T("电池 --", "BAT --") : $"{batPct}%";
         if (batPct >= 0 && batHasWatts) {
             double watts = Math.Abs(batWatts) < 0.05 ? 0.0 : batWatts;
             power += $"  {(batCharging && watts > 0.0 ? "+" : "")}{watts:0.0} W";
         }
+        double[] hist = graphHistory.Count > 0 ? graphHistory.ToArray() : Array.Empty<double>();
         return new(hasLiveFrames ? $"{snapFps:0} FPS" : "-- FPS",
             hasLiveFrames ? Lang.T($"低帧 {snapLow1:0}   {snapFrameMs:0.0} ms", $"1% {snapLow1:0}   {snapFrameMs:0.0} ms") : Lang.T("低帧 --", "1% --"),
             hasLiveFrames ? snapApi : Lang.T("空闲", "IDLE"), $"GPU {Ms(snapGpuMs)}   CPU {Ms(snapCpuMs)}",
-            snapApp, $"CPU {sysCpuPct}%", Lang.T($"内存 {ramUsedGb:0.0} GB", $"RAM {ramUsedGb:0.0} GB"), power, graphHistory.ToArray());
+            snapApp, $"CPU {sysCpuPct}%", Lang.T($"内存 {ramUsedGb:0.0} GB", $"RAM {ramUsedGb:0.0} GB"), power, hist);
     }
 }
 }

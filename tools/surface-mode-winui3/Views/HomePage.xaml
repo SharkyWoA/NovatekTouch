@@ -66,6 +66,23 @@
      <Grid x:Name="OglEngine"/>
     </StackPanel>
    </Border>
+   <Border Style="{StaticResource Card}">
+    <StackPanel Spacing="10">
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="ShortcutSection" Style="{StaticResource Section}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="ShortcutStatus" Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+     </Grid>
+     <ToggleSwitch x:Name="ShortcutEnabled"/>
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="VolDownLabel" VerticalAlignment="Center"/>
+      <Button x:Name="VolDownBtn" Grid.Column="1" MinWidth="148" Click="EditVolDown"/>
+     </Grid>
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="VolUpLabel" VerticalAlignment="Center"/>
+      <Button x:Name="VolUpBtn" Grid.Column="1" MinWidth="148" Click="EditVolUp"/>
+     </Grid>
+    </StackPanel>
+   </Border>
    </StackPanel>
   </Grid>
  </ScrollViewer>
