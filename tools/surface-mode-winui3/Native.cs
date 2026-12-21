@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -14,6 +15,19 @@ internal static class Native
     struct MonitorInfo { public int Size; public Rect Monitor, rcWork; public int Flags; }
     [StructLayout(LayoutKind.Sequential)]
     struct AppBarData { public int Size; public nint Hwnd; public uint Callback; public uint Edge; public Rect Rc; public nint LParam; }
+
+    delegate nint SubclassProc(nint hwnd, uint msg, nuint wParam, nint lParam, nuint idSubclass, nuint dwRefData);
+
+    const uint WM_SETCURSOR = 0x0020;
+    const uint WM_MOUSEACTIVATE = 0x0021;
+    const uint WM_NCHITTEST = 0x0084;
+    const nint MA_NOACTIVATE = 3;
+    const nint HTTRANSPARENT = -1;
+    const nuint HudSubclassId = 0x53485544; // "SHUD"
+    internal const int SW_SHOWNOACTIVATE = 4;
+
+    static readonly SubclassProc HudProc = OnHudSubclass;
+    static readonly ConcurrentDictionary<nint, bool> HudLocked = new();
 
     [DllImport("user32")] static extern bool GetCursorPos(out PointInt32 pt);
     [DllImport("user32")] static extern nint MonitorFromPoint(PointInt32 pt, uint flags);
@@ -36,6 +50,37 @@ internal static class Native
     [DllImport("gdi32")] static extern bool DeleteObject(nint obj);
     [DllImport("user32")] static extern int SetWindowRgn(nint hwnd, nint region, bool redraw);
     [DllImport("dwmapi")] static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
+    [DllImport("comctl32")] static extern bool SetWindowSubclass(nint hwnd, SubclassProc proc, nuint idSubclass, nuint dwRefData);
+    [DllImport("comctl32")] static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc proc, nuint idSubclass);
+    [DllImport("comctl32")] static extern nint DefSubclassProc(nint hwnd, uint msg, nuint wParam, nint lParam);
+
+    static nint OnHudSubclass(nint hwnd, uint msg, nuint wParam, nint lParam, nuint idSubclass, nuint dwRefData)
+    {
+        if (msg == WM_MOUSEACTIVATE)
+            return MA_NOACTIVATE;
+        if (HudLocked.TryGetValue(hwnd, out bool locked) && locked)
+        {
+            if (msg == WM_NCHITTEST)
+                return HTTRANSPARENT;
+            if (msg == WM_SETCURSOR)
+                return 1;
+        }
+        return DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
+
+    internal static void AttachHudSubclass(nint hwnd, bool locked)
+    {
+        if (hwnd == 0) return;
+        HudLocked[hwnd] = locked;
+        SetWindowSubclass(hwnd, HudProc, HudSubclassId, 0);
+    }
+
+    internal static void DetachHudSubclass(nint hwnd)
+    {
+        if (hwnd == 0) return;
+        HudLocked.TryRemove(hwnd, out _);
+        RemoveWindowSubclass(hwnd, HudProc, HudSubclassId);
+    }
 
     internal static nint Handle(Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
@@ -98,33 +143,46 @@ internal static class Native
         SetWindowLongPtrW(h, -20, hud ? style | WS_EX_NOACTIVATE | WS_EX_LAYERED : style);
     }
 
-    internal static void HudStyle(nint hwnd, bool locked, int opacity, int width, int height, int diameter)
+    internal static void HudStyle(nint hwnd, bool locked, int opacity, int width, int height, int diameter, bool updateRegion)
     {
         const int WS_EX_TRANSPARENT = 0x20;
-        var style = GetWindowLongPtrW(hwnd, -20);
-        SetWindowLongPtrW(hwnd, -20, locked ? style | WS_EX_TRANSPARENT : style & ~WS_EX_TRANSPARENT);
+        const uint SWP_NOSIZE = 0x0001;
+        const uint SWP_NOMOVE = 0x0002;
+        const uint SWP_NOACTIVATE = 0x0010;
+        const uint SWP_FRAMECHANGED = 0x0020;
+
+        HudLocked[hwnd] = locked;
+        nint oldStyle = GetWindowLongPtrW(hwnd, -20);
+        nint newStyle = locked ? oldStyle | WS_EX_TRANSPARENT : oldStyle & ~WS_EX_TRANSPARENT;
+        bool styleChanged = newStyle != oldStyle;
+        if (styleChanged)
+            SetWindowLongPtrW(hwnd, -20, newStyle);
         SetLayeredWindowAttributes(hwnd, 0, (byte)(opacity * 255 / 100), 2);
-        // Clip strictly to the client rect so OverlappedPresenter's 3px WS_DLGFRAME border
-        // never leaks as a white rim around the dark-mode HUD.
-        int x0 = 0, y0 = 0, x1 = width, y1 = height;
-        if (GetWindowRect(hwnd, out var wr) && GetClientRect(hwnd, out var cr))
+        if (updateRegion)
         {
-            var origin = new PointInt32(0, 0);
-            if (ClientToScreen(hwnd, ref origin))
+            // Clip strictly to the client rect so OverlappedPresenter's 3px WS_DLGFRAME border
+            // never leaks as a white rim around the dark-mode HUD.
+            int x0 = 0, y0 = 0, x1 = width, y1 = height;
+            if (GetWindowRect(hwnd, out var wr) && GetClientRect(hwnd, out var cr))
             {
-                int cw = cr.Right - cr.Left;
-                int ch = cr.Bottom - cr.Top;
-                if (cw > 0 && ch > 0)
+                var origin = new PointInt32(0, 0);
+                if (ClientToScreen(hwnd, ref origin))
                 {
-                    x0 = Math.Max(0, origin.X - wr.Left);
-                    y0 = Math.Max(0, origin.Y - wr.Top);
-                    x1 = x0 + cw;
-                    y1 = y0 + ch;
+                    int cw = cr.Right - cr.Left;
+                    int ch = cr.Bottom - cr.Top;
+                    if (cw > 0 && ch > 0)
+                    {
+                        x0 = Math.Max(0, origin.X - wr.Left);
+                        y0 = Math.Max(0, origin.Y - wr.Top);
+                        x1 = x0 + cw;
+                        y1 = y0 + ch;
+                    }
                 }
             }
+            var region = CreateRoundRectRgn(x0, y0, x1 + 1, y1 + 1, diameter, diameter);
+            if (region != 0 && SetWindowRgn(hwnd, region, false) == 0) DeleteObject(region);
         }
-        var region = CreateRoundRectRgn(x0, y0, x1 + 1, y1 + 1, diameter, diameter);
-        if (region != 0 && SetWindowRgn(hwnd, region, true) == 0) DeleteObject(region);
-        SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x33); // no activate, no move/size, frame changed
+        uint flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | (styleChanged ? SWP_FRAMECHANGED : 0u);
+        SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags);
     }
 }
