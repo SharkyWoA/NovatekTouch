@@ -103,7 +103,7 @@ public partial class App : Application
             {
                 if (Exiting || !autoRotateDesktop) return;
                 if (Device is { } d && d.Rotation == rot) return;
-                Change(_ => HardwareBackend.SetDisplay(rotation: rot));
+                Change(_ => HardwareBackend.TrySetRotationSmooth(rot, save: false) ? null : HardwareBackend.SetDisplay(rotation: rot));
             });
         }, msg =>
         {
