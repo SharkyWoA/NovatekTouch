@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Windows.Devices.Sensors;
 
 namespace ShengControlCenter;
@@ -6,12 +7,16 @@ namespace ShengControlCenter;
 // Subscribes to the HID-backed SimpleOrientationSensor so auto-rotation also
 // works in Desktop/Laptop posture (ConvertibleSlateMode=1) where Windows 11
 // normally suppresses automatic orientation changes.
+// Debounces orientation updates so transient wobbles never flicker the panel.
 internal sealed class AutoRotateService : IDisposable
 {
+    const int DebounceMs = 300;
     readonly Action<int> onRotation;
     readonly Action<string> onError;
     readonly object gate = new();
     SimpleOrientationSensor sensor;
+    Timer debounce;
+    int pending = -1;
     bool enabled, disposed;
 
     internal AutoRotateService(Action<int> onRotation, Action<string> onError)
@@ -67,9 +72,27 @@ internal sealed class AutoRotateService : IDisposable
     {
         int rot = MapOrientation(args.Orientation);
         if (rot < 0) return;
-        bool active;
-        lock (gate) active = enabled && !disposed;
-        if (active) onRotation?.Invoke(rot);
+        lock (gate)
+        {
+            if (!enabled || disposed) return;
+            pending = rot;
+            if (debounce == null)
+                debounce = new Timer(OnDebounce, null, DebounceMs, Timeout.Infinite);
+            else
+                debounce.Change(DebounceMs, Timeout.Infinite);
+        }
+    }
+
+    void OnDebounce(object state)
+    {
+        int rot;
+        lock (gate)
+        {
+            if (!enabled || disposed || pending < 0) return;
+            rot = pending;
+            pending = -1;
+        }
+        onRotation?.Invoke(rot);
     }
 
     static int MapOrientation(SimpleOrientation orientation) => orientation switch
@@ -83,6 +106,12 @@ internal sealed class AutoRotateService : IDisposable
 
     void DetachLocked()
     {
+        pending = -1;
+        if (debounce != null)
+        {
+            debounce.Dispose();
+            debounce = null;
+        }
         if (sensor == null) return;
         try { sensor.OrientationChanged -= OnOrientationChanged; }
         catch (Exception) { }

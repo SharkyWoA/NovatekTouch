@@ -1466,8 +1466,72 @@ internal sealed class HardwareBackend {
     internal static readonly int[] Rates = { 60, 120, 144 };
     static readonly uint[] TopologyIds = { 1, 2, 4, 8 }; // internal, clone, extend, external
 
+    internal static unsafe bool TrySetRotationSmooth(int rotation, bool save = false) {
+        if (rotation < 0 || rotation > 3) return false;
+        const uint QDC_ONLY_ACTIVE_PATHS = 2;
+        const uint SDC_APPLY = 0x00000080u;
+        const uint SDC_SAVE_TO_DATABASE = 0x00000200u;
+        const uint SDC_ALLOW_CHANGES = 0x00000400u;
+        const uint SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x00000020u;
+        const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS = 6;
+        const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED = 11;
+        const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED = 13;
+        const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL = 0x80000000u;
+        const uint DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE = 1;
+        const uint DISPLAYCONFIG_PATH_MODE_IDX_INVALID = 0xFFFFFFFFu;
+        uint targetRot = (uint)(rotation + 1); // DISPLAYCONFIG_ROTATION: 1=IDENTITY..4=ROTATE270
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, out uint paths, out uint modes) != 0) break;
+            if (paths == 0 || modes == 0) break;
+            fixed (byte* p = new byte[checked(paths * 72)])
+            fixed (byte* m = new byte[checked(modes * 64)]) {
+                int q = QueryDisplayConfigNoTopo(QDC_ONLY_ACTIVE_PATHS, ref paths, (nint)p, ref modes, (nint)m, 0);
+                if (q == 122) continue; // ERROR_INSUFFICIENT_BUFFER
+                if (q != 0) break;
+
+                int matched = -1;
+                for (uint i = 0; i < paths; i++) {
+                    byte* entry = p + i * 72;
+                    uint tech = *(uint*)(entry + 36); // targetInfo.outputTechnology
+                    bool isInternal = tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
+                        || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
+                        || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED
+                        || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS;
+                    if (isInternal) { matched = (int)i; break; }
+                }
+                if (matched < 0) return false;
+
+                byte* path = p + matched * 72;
+                uint oldRot = *(uint*)(path + 40); // targetInfo.rotation
+                if (oldRot == targetRot) return true;
+                *(uint*)(path + 40) = targetRot;
+
+                uint srcModeIdx = *(uint*)(path + 12); // sourceInfo.modeInfoIdx
+                if (oldRot >= 1 && oldRot <= 4 && (((oldRot - 1) ^ (uint)rotation) & 1u) != 0 &&
+                    srcModeIdx != DISPLAYCONFIG_PATH_MODE_IDX_INVALID && srcModeIdx < modes) {
+                    byte* sm = m + srcModeIdx * 64;
+                    if (*(uint*)sm == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
+                        uint w = *(uint*)(sm + 16);
+                        uint h = *(uint*)(sm + 20);
+                        *(uint*)(sm + 16) = h;
+                        *(uint*)(sm + 20) = w;
+                    }
+                }
+
+                uint flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
+                if (save) flags |= SDC_SAVE_TO_DATABASE;
+                return SetDisplayConfig(paths, (nint)p, modes, (nint)m, flags) == 0;
+            }
+        }
+        return false;
+    }
+
     internal static string SetDisplay(int resolution = -1, int rate = -1, int rotation = -1, int topology = -1) {
         int result;
+        if (resolution < 0 && rate < 0 && topology < 0 && rotation >= 0) {
+            if (TrySetRotationSmooth(rotation, save: true)) return null;
+        }
         if (topology >= 0) {
             if (!HasExternalDisplay()) {
                 if (topology == 0) return null; // Already in Tablet Only mode
@@ -1497,8 +1561,9 @@ internal sealed class HardwareBackend {
                 dm.dmDisplayOrientation = rotation;
                 dm.dmFields |= 0x180080;
             }
+            uint cdsFlags = (resolution < 0 && rate < 0 && rotation >= 0) ? 0u : 1u; // avoid registry flush on pure rotation
             result = ChangeDisplaySettingsEx(null, ref dm, 0, 2, 0); // CDS_TEST
-            if (result == 0) result = ChangeDisplaySettingsEx(null, ref dm, 0, 1, 0); // CDS_UPDATEREGISTRY
+            if (result == 0) result = ChangeDisplaySettingsEx(null, ref dm, 0, cdsFlags, 0);
         }
         return result == 0 ? null : Lang.T($"切换显示模式失败 ({result})", $"Failed to switch display mode ({result})");
     }
