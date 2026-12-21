@@ -27,7 +27,7 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
-        new QuickSettings(Resolution, RefreshRate, Scaling, Output, Surface, Performance, Thermal, false, OutputHint);
+        new QuickSettings(Resolution, RefreshRate, Scaling, Output, Surface, Performance, Thermal, false, OutputHint, Rotation);
         area = new(Area, HardwareBackend.AreaPresets.Select(p => p + "%").ToArray(), i =>
             app.Change(_ => { HardwareBackend.SaveAreaPct(HardwareBackend.AreaPresets[i]); return null; }));
         light = new(Backlight, HardwareBackend.BacklightPresets.Select(p => p + "%").ToArray(),
@@ -79,6 +79,7 @@ public sealed partial class HomePage : Page
         DisplaySection.Text = Lang.T("显示", "Display");
         ScalingHeader.Text = Lang.T("画面填充", "Scaling");
         OutputHeader.Text = Lang.T("外接显示器", "External Display");
+        RotationHeader.Text = Lang.T("旋转方向", "Rotation");
         PerfSection.Text = Lang.T("性能", "Performance");
         ThermalHeader.Text = Lang.T("温控", "Thermal");
         TouchSection.Text = Lang.T("触控与手写笔", "Touch & Pen");
