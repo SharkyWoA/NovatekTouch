@@ -16,6 +16,17 @@
   </Grid>
   <ScrollViewer x:Name="Scroller" Grid.Row="1">
    <StackPanel Spacing="8" Padding="1,0,6,4">
+    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
+     <ToggleButton x:Name="TorchButton" Click="ToggleTorch" IsEnabled="False" MinHeight="36" Padding="10,4" VerticalAlignment="Center">
+      <StackPanel Orientation="Horizontal" Spacing="7">
+       <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE754;" FontSize="16"/>
+       <TextBlock x:Name="TorchLabel" FontWeight="SemiBold"/>
+      </StackPanel>
+     </ToggleButton>
+     <Slider x:Name="TorchSlider" Grid.Column="1" Minimum="1" Maximum="16" StepFrequency="1" SmallChange="1" LargeChange="4" Value="16" IsEnabled="False" IsThumbToolTipEnabled="False" VerticalAlignment="Center"/>
+     <TextBlock x:Name="TorchPercent" Grid.Column="2" MinWidth="38" TextAlignment="Right" VerticalAlignment="Center" FontSize="13"/>
+     <TextBlock x:Name="TorchHint" Grid.Row="1" Grid.ColumnSpan="3" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+    </Grid>
     <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed"/>
     <TextBlock x:Name="DisplayHeader" FontWeight="SemiBold"/>
     <Grid x:Name="Resolution"/>

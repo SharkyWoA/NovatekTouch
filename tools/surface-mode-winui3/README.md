@@ -24,6 +24,16 @@ C:\WinSheng\compat, and pen pairing tools from C:\WinSheng\tools\pen.
 With no flags the app starts in the tray. Either mouse button opens quick settings.
 Closing the main window leaves the tray running. Choose 退出程序 to exit.
 
+The tray flashlight uses the separate ShengKeys feature collection on usage
+page 0xFF58, usage 4. A missing collection disables the controls. Set brightness
+from 1 to 16 (default 16) before switching on, or adjust it while lit. The preset
+only lasts for this session. The percentage is a requested level. At 100%,
+ShengKeys requests up to 400 mA for the first five seconds and 250 mA
+thereafter, subject to PMIC protection. Hiding the panel leaves the light on. Quitting
+requests switch-off. The driver times out after about six seconds without a
+renewal and caps each session at five minutes. Waking the display or reopening
+the panel never turns the light back on.
+
 ~~~powershell
 $exe = '.\out\ShengControlCenter-arm64\ShengControlCenter.exe'
 & $exe --show-page home --theme light
