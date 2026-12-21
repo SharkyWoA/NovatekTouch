@@ -14,6 +14,7 @@ public partial class App : Application
     internal static App Instance => (App)Current;
     internal readonly FpsHudConfig Config = FpsHudConfig.Load();
     internal readonly KeyMappingConfig KeyMapping = new();
+    internal readonly TorchService Torch = new(HardwareBackend.OpenTorchDevice);
     KeyChordListener keyRemap;
     readonly HardwareBackend hardware = new();
     readonly SemaphoreSlim queue = new(1);
@@ -25,7 +26,7 @@ public partial class App : Application
     TrayFlyoutWindow flyout;
     FpsHudWindow overlay;
     MainWindow main;
-    DispatcherTimer sampling, syncing, reopenFlyout;
+    DispatcherTimer sampling, syncing, reopenFlyout, torchTimer;
     bool samplingNow, reopenFlyoutPending;
     internal bool Exiting { get; private set; }
     internal HardwareBackend.State Device { get; private set; }
@@ -94,6 +95,14 @@ public partial class App : Application
         });
         sampling = Timer(500, Sample);
         syncing = Timer(3000, Refresh);
+        torchTimer = Timer(2000, () =>
+        {
+            if (Exiting) return;
+            if (Torch.Leased) _ = Torch.RefreshAsync(renew: true);
+            else if (flyout?.AppWindow.IsVisible == true && Torch.Status is TorchStatus.On
+                or TorchStatus.Starting or TorchStatus.Stopping or TorchStatus.Suspended or TorchStatus.IoError)
+                _ = Torch.RefreshAsync();
+        });
         reopenFlyout = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
         reopenFlyout.Tick += (_, _) =>
         {
@@ -375,13 +384,17 @@ public partial class App : Application
         return error;
     }
 
-    internal void ExitApp()
+    internal async void ExitApp()
     {
         if (Exiting) return;
         Exiting = true;
         reopenFlyout?.Stop();
         sampling.Stop();
         syncing.Stop();
+        torchTimer.Stop();
+        // Give an in-flight feature request a chance to finish and turn the LED
+        // off. If HID is unresponsive the driver still expires its own lease.
+        await Task.WhenAny(Torch.StopAsync(), Task.Delay(2000));
         telemetry.Stop();
         keyRemap?.Dispose();
         tray.Dispose();

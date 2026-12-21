@@ -114,6 +114,7 @@ km.VolumeUp.Extended = false;
 Check(km.VolumeUp.IsActive && km.VolumeUp.FormatLabel().Contains("SC 0x1F"), "scancode binding");
 km.VolumeUp.ScanCode = 0;
 Check(km.EnabledMask == 2, "disabled scancode mask");
+await TorchChecks.Run(Check);
 
 string dir = Directory.CreateTempSubdirectory("sheng-check").FullName;
 try
@@ -136,4 +137,4 @@ try
 }
 finally { Directory.Delete(dir, true); }
 
-Console.WriteLine("Interop layouts, seven QcomAudio payloads, frame metrics, PE guard and restore checks passed.");
+Console.WriteLine("Interop layouts, simulated torch reports, seven QcomAudio payloads, frame metrics, PE guard and restore checks passed.");
