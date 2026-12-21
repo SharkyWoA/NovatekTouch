@@ -20,12 +20,21 @@ public sealed partial class TrayFlyoutWindow : Window
         createdScale = scale > 0 ? scale : Native.WorkArea().Scale;
         InitializeComponent();
         Native.Floating(this, false);
-        quick = new QuickSettings(Resolution, RefreshRate, Scaling, Output, Surface, Performance, Thermal, true, OutputHint);
+        quick = new QuickSettings(null, null, null, Output, Surface, Performance, Thermal, true, OutputHint);
         hud = new HudOptions(Master, Metrics, true);
         app.SettingsChanged += ApplyTheme;
         app.StatsChanged += ReadBattery;
         app.DeviceChanged += ReadError;
         app.Torch.Changed += ReadTorch;
+        TorchSwitch.Toggled += (_, _) =>
+        {
+            if (!updatingTorch && !disposed && !app.Exiting)
+            {
+                bool wantOn = TorchSwitch.IsOn;
+                bool isOn = app.Torch.Status == TorchStatus.On;
+                if (wantOn != isOn) _ = app.Torch.ToggleAsync();
+            }
+        };
         TorchSlider.ValueChanged += (_, args) =>
         {
             if (!updatingTorch && !disposed && !app.Exiting)
@@ -76,36 +85,34 @@ public sealed partial class TrayFlyoutWindow : Window
 
     void ReadBattery() => Battery.Text = app.Stats?.Battery ?? "--";
 
-    void ToggleTorch(object sender, RoutedEventArgs e) => _ = app.Torch.ToggleAsync();
-
     void ReadTorch()
     {
         var torch = app.Torch;
+        bool isOn = torch.Status == TorchStatus.On;
         string hint = torch.Status switch
         {
-            TorchStatus.Missing => Lang.T("请更新 ShengKeys 驱动以使用手电筒。", "Update ShengKeys to use the flashlight."),
-            TorchStatus.Unsupported => Lang.T("未找到支持的闪光灯。", "No supported flashlight found."),
-            TorchStatus.Fault => Lang.T("灯光控制或温度保护异常，请稍后重试。", "Flashlight or thermal protection fault. Retry later."),
-            TorchStatus.Busy => Lang.T("闪光灯正忙，请稍后重试。", "Flashlight is busy. Retry later."),
-            TorchStatus.Suspended => Lang.T("休眠或熄屏时不可用。", "Unavailable during sleep or while the screen is off."),
-            TorchStatus.TimedOut => Lang.T("手电筒已超时关闭。", "Flashlight timed out and turned off."),
-            TorchStatus.Checking => Lang.T("正在检查手电筒…", "Checking flashlight…"),
-            TorchStatus.Starting => Lang.T("正在开启…", "Turning on…"),
-            TorchStatus.Stopping => Lang.T("正在关闭…", "Turning off…"),
-            TorchStatus.IoError => Lang.T("无法确认灯光状态，请检查 ShengKeys。", "Could not confirm flashlight state. Check ShengKeys."),
-            TorchStatus.On when !torch.Leased => Lang.T("手电筒已由其他程序开启。", "Another app turned on the flashlight."),
-            TorchStatus.On => Lang.T("5 秒后转为持续亮度，5 分钟后自动关闭。", "Sustained brightness after 5 seconds. Auto-off after 5 minutes."),
+            TorchStatus.Missing => Lang.T("需更新 ShengKeys 驱动", "Requires ShengKeys 2.3.1.1+"),
+            TorchStatus.Unsupported => Lang.T("未检测到闪光灯", "Flashlight unavailable"),
+            TorchStatus.Fault => Lang.T("保护异常，请稍后重试", "Thermal/hardware fault"),
+            TorchStatus.Busy => Lang.T("闪光灯正忙", "Flashlight busy"),
+            TorchStatus.Suspended => Lang.T("息屏或休眠时不可用", "Unavailable while screen off"),
+            TorchStatus.TimedOut => Lang.T("已超时自动关闭", "Auto-off timeout"),
+            TorchStatus.IoError => Lang.T("通信失败", "Communication error"),
+            TorchStatus.On when !torch.Leased => Lang.T("正由其他程序控制", "Controlled by another app"),
             _ => ""
         };
         updatingTorch = true;
-        TorchButton.IsChecked = torch.Status == TorchStatus.On;
-        TorchButton.IsEnabled = torch.CanToggle;
+        TorchSwitch.IsOn = isOn;
+        TorchSwitch.IsEnabled = torch.CanToggle;
         TorchSlider.IsEnabled = torch.CanAdjust;
         TorchSlider.Value = torch.Level;
         TorchPercent.Text = $"{(int)Math.Round(torch.Level * 100d / 16)}%";
+        TorchOnBadge.Opacity = isOn ? 1 : 0;
+        TorchIconOn.Opacity = isOn ? 1 : 0;
+        TorchIconOff.Opacity = isOn ? 0 : 1;
         TorchHint.Text = hint;
         TorchHint.Visibility = hint.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetHelpText(TorchButton, hint);
+        AutomationProperties.SetHelpText(TorchSwitch, hint);
         AutomationProperties.SetHelpText(TorchSlider, TorchPercent.Text);
         updatingTorch = false;
     }
@@ -122,7 +129,7 @@ public sealed partial class TrayFlyoutWindow : Window
         int edge = Native.TaskbarEdge(monitor, area);
         int margin = Math.Max(8, (int)Math.Round(12 * scale));
         int w = Math.Min((int)Math.Round(456 * scale), area.Right - area.Left - 2 * margin);
-        int h = Math.Min((int)Math.Round(886 * scale), area.Bottom - area.Top - 2 * margin);
+        int h = Math.Min((int)Math.Round(660 * scale), area.Bottom - area.Top - 2 * margin);
         int x = edge == 0 ? area.Left + margin : area.Right - w - margin;
         int y = edge == 1 ? area.Top + margin : area.Bottom - h - margin;
         Scroller.ChangeView(null, 0, null, true);
@@ -147,10 +154,9 @@ public sealed partial class TrayFlyoutWindow : Window
         ToolTipService.SetToolTip(ThemeBtn, themeTip);
         OpenBtn.Content = Lang.T("主窗口", "Open");
         TorchLabel.Text = Lang.T("手电筒", "Flashlight");
-        AutomationProperties.SetName(TorchButton, TorchLabel.Text);
+        AutomationProperties.SetName(TorchSwitch, TorchLabel.Text);
         AutomationProperties.SetName(TorchSlider, Lang.T("手电筒亮度", "Flashlight brightness"));
         ReadTorch();
-        DisplayHeader.Text = Lang.T("显示", "Display");
         OutputHeader.Text = Lang.T("外接显示器", "External Display");
         SurfaceHeader.Text = Lang.T("触控模式", "Touch Mode");
         PerfHeader.Text = Lang.T("性能", "Performance");
