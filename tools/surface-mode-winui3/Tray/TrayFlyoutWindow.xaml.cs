@@ -20,7 +20,7 @@ public sealed partial class TrayFlyoutWindow : Window
         createdScale = scale > 0 ? scale : Native.WorkArea().Scale;
         InitializeComponent();
         Native.Floating(this, false);
-        quick = new QuickSettings(null, null, null, Output, Surface, Performance, Thermal, true, OutputHint);
+        quick = new QuickSettings(null, null, null, null, Surface, Performance, Thermal, true);
         hud = new HudOptions(Master, Metrics, true);
         app.SettingsChanged += ApplyTheme;
         app.StatsChanged += ReadBattery;
@@ -129,7 +129,7 @@ public sealed partial class TrayFlyoutWindow : Window
         int edge = Native.TaskbarEdge(monitor, area);
         int margin = Math.Max(8, (int)Math.Round(12 * scale));
         int w = Math.Min((int)Math.Round(456 * scale), area.Right - area.Left - 2 * margin);
-        int h = Math.Min((int)Math.Round(660 * scale), area.Bottom - area.Top - 2 * margin);
+        int h = Math.Min((int)Math.Round(590 * scale), area.Bottom - area.Top - 2 * margin);
         int x = edge == 0 ? area.Left + margin : area.Right - w - margin;
         int y = edge == 1 ? area.Top + margin : area.Bottom - h - margin;
         Scroller.ChangeView(null, 0, null, true);
@@ -157,7 +157,6 @@ public sealed partial class TrayFlyoutWindow : Window
         AutomationProperties.SetName(TorchSwitch, TorchLabel.Text);
         AutomationProperties.SetName(TorchSlider, Lang.T("手电筒亮度", "Flashlight brightness"));
         ReadTorch();
-        OutputHeader.Text = Lang.T("外接显示器", "External Display");
         SurfaceHeader.Text = Lang.T("触控模式", "Touch Mode");
         PerfHeader.Text = Lang.T("性能", "Performance");
         ThermalHeader.Text = Lang.T("温控", "Thermal");
