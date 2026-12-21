@@ -43,6 +43,11 @@
                  AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
      </StackPanel>
     </Border>
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+     <TextBlock x:Name="RotationHeader" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <ToggleSwitch x:Name="AutoRotateSwitch" Grid.Column="1" MinWidth="0" VerticalAlignment="Center"/>
+    </Grid>
+    <Grid x:Name="RotationPills"/>
     <TextBlock x:Name="SurfaceHeader" FontWeight="SemiBold"/>
     <Grid x:Name="Surface"/>
     <TextBlock x:Name="PerfHeader" FontWeight="SemiBold"/>

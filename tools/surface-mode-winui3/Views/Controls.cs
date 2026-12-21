@@ -89,14 +89,15 @@ internal sealed class QuickSettings : IDisposable
     internal static string[] Scalings => Lang.IsZh
         ? new[] { "保持比例", "拉伸铺满" }
         : new[] { "Aspect Fit", "Stretch" };
+    internal static string[] Rotations => ["0°", "90°", "180°", "270°"];
     internal static string[] SurfaceNames => Lang.IsZh
         ? new[] { "关闭", "触摸板", "数位板" }
         : new[] { "Off", "Touchpad", "Pen Tablet" };
 
-    readonly Pills modes, rates, scaling, topology, surfaces, tiers, thermals;
+    readonly Pills modes, rates, scaling, topology, rotation, surfaces, tiers, thermals;
     readonly TextBlock outputHint;
 
-    internal QuickSettings(Grid display, Grid refresh, Grid scale, Grid output, Grid surface, Grid perf, Grid thermal, bool compact, TextBlock outputHint = null)
+    internal QuickSettings(Grid display, Grid refresh, Grid scale, Grid output, Grid surface, Grid perf, Grid thermal, bool compact, TextBlock outputHint = null, Grid rotation = null)
     {
         this.outputHint = outputHint;
         var app = App.Instance;
@@ -111,6 +112,11 @@ internal sealed class QuickSettings : IDisposable
             scaling = new(scale, Scalings, i => app.Change(_ => HardwareBackend.SetPanelStretchFill(i == 1)));
         if (output != null)
             topology = new(output, Outputs, i => app.Change(_ => HardwareBackend.SetDisplay(topology: i)));
+        if (rotation != null)
+            this.rotation = new(rotation, Rotations, i => {
+                if (app.AutoRotateDesktop) app.SetAutoRotateDesktop(false);
+                app.Change(_ => HardwareBackend.SetDisplay(rotation: i));
+            });
         surfaces = new(surface, SurfaceNames, i => app.Change(_ => {
             HardwareBackend.SaveMode(i);
             return null;
@@ -157,6 +163,7 @@ internal sealed class QuickSettings : IDisposable
         topology?.SetEnabled(0, true);
         if (topology != null)
             for (int i = 1; i < 4; i++) topology.SetEnabled(i, d.HasExternalDisplay);
+        rotation?.Select(d.Rotation);
         UpdateOutputHint();
         surfaces.Select(d.Mode);
         tiers.Select(d.Tier);

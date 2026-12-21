@@ -18,6 +18,11 @@
       <TextBlock x:Name="OutputHint" Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Collapsed"/>
      </Grid>
      <Grid x:Name="Output"/>
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="RotationHeader" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <ToggleSwitch x:Name="AutoRotateSwitch" Grid.Column="1" MinWidth="0" VerticalAlignment="Center"/>
+     </Grid>
+     <Grid x:Name="RotationPills"/>
     </StackPanel>
    </Border>
    <Border Style="{StaticResource Card}">

@@ -12,7 +12,7 @@ public sealed partial class TrayFlyoutWindow : Window
     readonly QuickSettings quick;
     readonly HudOptions hud;
     readonly double createdScale;
-    bool allowClose, disposed, updatingTorch;
+    bool allowClose, disposed, updatingTorch, updatingAutoRotate;
     internal long LastDeactivatedTick { get; private set; }
 
     public TrayFlyoutWindow(double scale = 0)
@@ -20,7 +20,7 @@ public sealed partial class TrayFlyoutWindow : Window
         createdScale = scale > 0 ? scale : Native.WorkArea().Scale;
         InitializeComponent();
         Native.Floating(this, false);
-        quick = new QuickSettings(null, null, null, null, Surface, Performance, Thermal, true);
+        quick = new QuickSettings(null, null, null, null, Surface, Performance, Thermal, true, rotation: RotationPills);
         hud = new HudOptions(Master, Metrics, true);
         app.SettingsChanged += ApplyTheme;
         app.StatsChanged += ReadBattery;
@@ -39,6 +39,11 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             if (!updatingTorch && !disposed && !app.Exiting)
                 _ = app.Torch.SetLevelAsync((int)Math.Round(args.NewValue));
+        };
+        AutoRotateSwitch.Toggled += (_, _) =>
+        {
+            if (!updatingAutoRotate && !disposed && !app.Exiting)
+                app.SetAutoRotateDesktop(AutoRotateSwitch.IsOn);
         };
         Activated += (_, args) =>
         {
@@ -129,7 +134,7 @@ public sealed partial class TrayFlyoutWindow : Window
         int edge = Native.TaskbarEdge(monitor, area);
         int margin = Math.Max(8, (int)Math.Round(12 * scale));
         int w = Math.Min((int)Math.Round(456 * scale), area.Right - area.Left - 2 * margin);
-        int h = Math.Min((int)Math.Round(590 * scale), area.Bottom - area.Top - 2 * margin);
+        int h = Math.Min((int)Math.Round(680 * scale), area.Bottom - area.Top - 2 * margin);
         int x = edge == 0 ? area.Left + margin : area.Right - w - margin;
         int y = edge == 1 ? area.Top + margin : area.Bottom - h - margin;
         Scroller.ChangeView(null, 0, null, true);
@@ -157,6 +162,11 @@ public sealed partial class TrayFlyoutWindow : Window
         AutomationProperties.SetName(TorchSwitch, TorchLabel.Text);
         AutomationProperties.SetName(TorchSlider, Lang.T("手电筒亮度", "Flashlight brightness"));
         ReadTorch();
+        RotationHeader.Text = Lang.T("旋转方向", "Rotation");
+        updatingAutoRotate = true;
+        AutoRotateSwitch.OnContent = AutoRotateSwitch.OffContent = Lang.T("自动旋转", "Auto-Rotate");
+        AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
+        updatingAutoRotate = false;
         SurfaceHeader.Text = Lang.T("触控模式", "Touch Mode");
         PerfHeader.Text = Lang.T("性能", "Performance");
         ThermalHeader.Text = Lang.T("温控", "Thermal");
