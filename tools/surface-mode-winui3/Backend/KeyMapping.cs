@@ -391,7 +391,7 @@ internal sealed class KeyChordListener : IDisposable
     {
         SafeFileHandle handle = null;
         FileStream stream = null;
-        byte[] buf = new byte[4];
+        byte[] buf = new byte[2];
         int backoffMs = 2000;
 
         try
@@ -413,7 +413,7 @@ internal sealed class KeyChordListener : IDisposable
                         continue;
                     }
                     backoffMs = 2000;
-                    stream = new FileStream(handle, FileAccess.ReadWrite, 4, isAsync: true);
+                    stream = new FileStream(handle, FileAccess.ReadWrite, 1, isAsync: true);
                     connected = true;
                     lastSentMask = -1;
                     lastRenewTick = 0;
@@ -443,48 +443,38 @@ internal sealed class KeyChordListener : IDisposable
                     }
                 }
 
-                // Wait for either an input report or the next 2.8s renewal deadline.
+                // Keep one two-byte read pending across renewals. A report must
+                // also wake the loop after the first renewal has elapsed.
                 try
                 {
                     var readTask = stream.ReadAsync(buf, 0, buf.Length, cts.Token);
-                    var delayTask = wake.WaitAsync(2800, cts.Token);
-                    var finished = await Task.WhenAny(readTask, delayTask).ConfigureAwait(false);
-                    if (finished == readTask)
+                    while (!readTask.IsCompleted)
                     {
-                        int n = await readTask.ConfigureAwait(false);
-                        if (n >= 2 && buf[0] == ChordReportId)
+                        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                        long elapsed = unchecked(Environment.TickCount64 - lastRenewTick);
+                        int remaining = (int)Math.Clamp(2800L - elapsed, 0L, 2800L);
+                        var wakeTask = wake.WaitAsync(remaining, wait.Token);
+                        if (await Task.WhenAny(readTask, wakeTask).ConfigureAwait(false) == readTask)
                         {
-                            HandleChord(buf[1]);
+                            wait.Cancel(); // Don't let an abandoned waiter eat a future config wake.
+                            break;
                         }
-                        else if (n == 0)
+                        await wakeTask.ConfigureAwait(false);
+                        byte mask = getConfig().EnabledMask;
+                        if (forcePush || mask != lastSentMask ||
+                            unchecked(Environment.TickCount64 - lastRenewTick) >= 2800)
                         {
-                            throw new IOException("HID stream closed");
+                            forcePush = false;
+                            if (!HardwareBackend.SetChordFeature(handle, new byte[] { ChordReportId, mask }))
+                                throw new IOException("HidD_SetFeature failed");
+                            lastSentMask = mask;
+                            lastRenewTick = Environment.TickCount64;
                         }
                     }
-                    else
-                    {
-                        // Renewal/config wake fired; abandon read safely by letting loop reuse stream?
-                        // Wait: never start overlapping ReadAsync on FileStream! Cancel/reopen only on error.
-                        while (!readTask.IsCompleted && !cts.IsCancellationRequested && !disposed)
-                        {
-                            byte m = getConfig().EnabledMask;
-                            if (forcePush || m != lastSentMask || unchecked(Environment.TickCount64 - lastRenewTick) >= 2800)
-                            {
-                                forcePush = false;
-                                if (!HardwareBackend.SetChordFeature(handle, new byte[] { ChordReportId, m }))
-                                    throw new IOException("HidD_SetFeature failed");
-                                lastSentMask = m;
-                                lastRenewTick = Environment.TickCount64;
-                            }
-                            await wake.WaitAsync(2800, cts.Token).ConfigureAwait(false);
-                        }
-                        if (readTask.IsCompleted && !cts.IsCancellationRequested && !disposed)
-                        {
-                            int n = await readTask.ConfigureAwait(false);
-                            if (n >= 2 && buf[0] == ChordReportId) HandleChord(buf[1]);
-                            else if (n == 0) throw new IOException("HID stream closed");
-                        }
-                    }
+                    int n = await readTask.ConfigureAwait(false);
+                    if (n != buf.Length || buf[0] != ChordReportId)
+                        throw new IOException("Invalid chord report");
+                    if (!disposed && !cts.IsCancellationRequested) HandleChord(buf[1]);
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception)
