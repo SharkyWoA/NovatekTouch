@@ -109,7 +109,8 @@ internal sealed class QuickSettings : IDisposable
                 i => app.Change(_ => HardwareBackend.SetDisplay(rate: i)));
         if (scale != null)
             scaling = new(scale, Scalings, i => app.Change(_ => HardwareBackend.SetPanelStretchFill(i == 1)));
-        topology = new(output, Outputs, i => app.Change(_ => HardwareBackend.SetDisplay(topology: i)));
+        if (output != null)
+            topology = new(output, Outputs, i => app.Change(_ => HardwareBackend.SetDisplay(topology: i)));
         surfaces = new(surface, SurfaceNames, i => app.Change(_ => {
             HardwareBackend.SaveMode(i);
             return null;
@@ -131,7 +132,7 @@ internal sealed class QuickSettings : IDisposable
     void ApplyLang()
     {
         scaling?.UpdateNames(Scalings);
-        topology.UpdateNames(Outputs);
+        topology?.UpdateNames(Outputs);
         surfaces.UpdateNames(SurfaceNames);
         tiers.UpdateNames(Tiers);
         thermals.UpdateNames(Thermals);
@@ -152,9 +153,10 @@ internal sealed class QuickSettings : IDisposable
         modes?.Select(Array.IndexOf(HardwareBackend.Resolutions, (Math.Max(d.Width, d.Height), Math.Min(d.Width, d.Height))));
         rates?.Select(Array.IndexOf(HardwareBackend.Rates, d.Rate));
         scaling?.Select(d.StretchFill ? 1 : 0);
-        topology.Select(d.HasExternalDisplay ? d.TopologyIndex : 0);
-        topology.SetEnabled(0, true);
-        for (int i = 1; i < 4; i++) topology.SetEnabled(i, d.HasExternalDisplay);
+        topology?.Select(d.HasExternalDisplay ? d.TopologyIndex : 0);
+        topology?.SetEnabled(0, true);
+        if (topology != null)
+            for (int i = 1; i < 4; i++) topology.SetEnabled(i, d.HasExternalDisplay);
         UpdateOutputHint();
         surfaces.Select(d.Mode);
         tiers.Select(d.Tier);
