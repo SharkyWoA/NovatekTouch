@@ -22,7 +22,9 @@ public sealed partial class FpsHudWindow : Window
     bool hasAppliedStyle;
     double lastZoom = -1;
     string lastApi = "", lastFps = "", lastLow = "", lastTimes = "", lastSys = "";
-    bool lastShowFrameLine, lastShowApi, lastShowFps, lastShowLow, lastShowTimes, lastShowSys, lastShowGraph;
+    bool lastShowFrameLine = true, lastShowApi = true, lastShowFps = true,
+         lastShowLow = true, lastShowTimes = true, lastShowSys = true, lastShowGraph = true;
+    bool hasMeasured;
     double lastGraphHeight = -1, lastGraphMinW = -1, lastPanelWidth = -1;
     int lastHistoryLen = -1;
     double lastHistoryTail = double.NaN, lastHistoryHead = double.NaN, lastHistorySum = double.NaN;
@@ -155,11 +157,12 @@ public sealed partial class FpsHudWindow : Window
         if (Math.Abs(lastGraphHeight - graphH) > 0.1) { Graph.Height = graphH; lastGraphHeight = graphH; layoutDirty = true; }
         if (Math.Abs(lastGraphMinW - graphMinW) > 0.1) { Graph.MinWidth = graphMinW; lastGraphMinW = graphMinW; layoutDirty = true; }
 
-        if (layoutDirty || cachedMeasureW <= 0)
+        if (layoutDirty || !hasMeasured || cachedMeasureW <= 0 || cachedMeasureH <= 0)
         {
             Panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             cachedMeasureW = Panel.DesiredSize.Width;
             cachedMeasureH = Panel.DesiredSize.Height;
+            hasMeasured = cachedMeasureW > 0 && cachedMeasureH > 0;
         }
 
         if (c.ShowGraph)
@@ -196,19 +199,12 @@ public sealed partial class FpsHudWindow : Window
 
         var (area, dpi) = Native.WorkArea(reset ? new PointInt32(0, 0) : new PointInt32(c.PosX, c.PosY));
         double width = Math.Max(84 * zoom, cachedMeasureW + 20 * zoom);
-        double height = Math.Max(34 * zoom, cachedMeasureH + 10 * zoom);
+        double height = Math.Max(30 * zoom, cachedMeasureH + 10 * zoom);
         int rawW = (int)Math.Ceiling(width * dpi);
         int rawH = (int)Math.Ceiling(height * dpi);
-        // Quantize upward in 24x8 px buckets so "99 FPS" -> "100 FPS" never resizes the HWND or resets SetWindowRgn.
-        int w = QuantizeUp(rawW, 24);
-        int h = QuantizeUp(rawH, 8);
-        if (wasVisible && hasAppliedStyle && !zoomChanged &&
-            rawW <= previous.Width && previous.Width - rawW <= 36 &&
-            rawH <= previous.Height && previous.Height - rawH <= 12)
-        {
-            w = previous.Width;
-            h = previous.Height;
-        }
+        // Only bucket width slightly so "99 FPS" -> "100 FPS" doesn't churn SetWindowRgn; keep height exact.
+        int w = QuantizeUp(rawW, 16);
+        int h = rawH;
         int x = reset ? area.Left + (int)(12 * dpi) : c.PosX;
         int y = reset ? area.Top + (int)(12 * dpi) : c.PosY;
         var bounds = Clamp(x, y, w, h, area);
