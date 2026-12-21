@@ -100,12 +100,15 @@ internal sealed class QuickSettings : IDisposable
     {
         this.outputHint = outputHint;
         var app = App.Instance;
-        modes = new(display, HardwareBackend.Resolutions.Select(d => $"{d.Width}×{d.Height}").ToArray(),
-            i => app.Change(_ => HardwareBackend.SetDisplay(resolution: i)),
-            compact ? 2 : HardwareBackend.Resolutions.Length, spanFirst: compact);
-        rates = new(refresh, HardwareBackend.Rates.Select(x => x + " Hz").ToArray(),
-            i => app.Change(_ => HardwareBackend.SetDisplay(rate: i)));
-        scaling = new(scale, Scalings, i => app.Change(_ => HardwareBackend.SetPanelStretchFill(i == 1)));
+        if (display != null)
+            modes = new(display, HardwareBackend.Resolutions.Select(d => $"{d.Width}×{d.Height}").ToArray(),
+                i => app.Change(_ => HardwareBackend.SetDisplay(resolution: i)),
+                compact ? 2 : HardwareBackend.Resolutions.Length, spanFirst: compact);
+        if (refresh != null)
+            rates = new(refresh, HardwareBackend.Rates.Select(x => x + " Hz").ToArray(),
+                i => app.Change(_ => HardwareBackend.SetDisplay(rate: i)));
+        if (scale != null)
+            scaling = new(scale, Scalings, i => app.Change(_ => HardwareBackend.SetPanelStretchFill(i == 1)));
         topology = new(output, Outputs, i => app.Change(_ => HardwareBackend.SetDisplay(topology: i)));
         surfaces = new(surface, SurfaceNames, i => app.Change(_ => {
             HardwareBackend.SaveMode(i);
@@ -127,7 +130,7 @@ internal sealed class QuickSettings : IDisposable
 
     void ApplyLang()
     {
-        scaling.UpdateNames(Scalings);
+        scaling?.UpdateNames(Scalings);
         topology.UpdateNames(Outputs);
         surfaces.UpdateNames(SurfaceNames);
         tiers.UpdateNames(Tiers);
@@ -146,9 +149,9 @@ internal sealed class QuickSettings : IDisposable
     void Update()
     {
         if (App.Instance.Device is not { } d) return;
-        modes.Select(Array.IndexOf(HardwareBackend.Resolutions, (Math.Max(d.Width, d.Height), Math.Min(d.Width, d.Height))));
-        rates.Select(Array.IndexOf(HardwareBackend.Rates, d.Rate));
-        scaling.Select(d.StretchFill ? 1 : 0);
+        modes?.Select(Array.IndexOf(HardwareBackend.Resolutions, (Math.Max(d.Width, d.Height), Math.Min(d.Width, d.Height))));
+        rates?.Select(Array.IndexOf(HardwareBackend.Rates, d.Rate));
+        scaling?.Select(d.StretchFill ? 1 : 0);
         topology.Select(d.HasExternalDisplay ? d.TopologyIndex : 0);
         topology.SetEnabled(0, true);
         for (int i = 1; i < 4; i++) topology.SetEnabled(i, d.HasExternalDisplay);

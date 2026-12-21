@@ -15,23 +15,34 @@
    <Button x:Name="OpenBtn" Grid.Column="4" Click="Open"/>
   </Grid>
   <ScrollViewer x:Name="Scroller" Grid.Row="1">
-   <StackPanel Spacing="8" Padding="1,0,6,4">
-    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
-     <ToggleButton x:Name="TorchButton" Click="ToggleTorch" IsEnabled="False" MinHeight="36" Padding="10,4" VerticalAlignment="Center">
-      <StackPanel Orientation="Horizontal" Spacing="7">
-       <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE754;" FontSize="16"/>
-       <TextBlock x:Name="TorchLabel" FontWeight="SemiBold"/>
-      </StackPanel>
-     </ToggleButton>
-     <Slider x:Name="TorchSlider" Grid.Column="1" Minimum="1" Maximum="16" StepFrequency="1" SmallChange="1" LargeChange="4" Value="16" IsEnabled="False" IsThumbToolTipEnabled="False" VerticalAlignment="Center"/>
-     <TextBlock x:Name="TorchPercent" Grid.Column="2" MinWidth="38" TextAlignment="Right" VerticalAlignment="Center" FontSize="13"/>
-     <TextBlock x:Name="TorchHint" Grid.Row="1" Grid.ColumnSpan="3" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-    </Grid>
+   <StackPanel Spacing="10" Padding="1,0,6,4">
     <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed"/>
-    <TextBlock x:Name="DisplayHeader" FontWeight="SemiBold"/>
-    <Grid x:Name="Resolution"/>
-    <Grid x:Name="RefreshRate"/>
-    <Grid x:Name="Scaling"/>
+    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+            BorderThickness="1" CornerRadius="8" Padding="14,10">
+     <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+       <Grid Width="32" Height="32" VerticalAlignment="Center">
+        <Border x:Name="TorchOffBadge" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+        <Border x:Name="TorchOnBadge" CornerRadius="6" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0"/>
+        <FontIcon x:Name="TorchIconOff" FontFamily="Segoe Fluent Icons" Glyph="&#xE754;" FontSize="15"
+                  Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <FontIcon x:Name="TorchIconOn" FontFamily="Segoe Fluent Icons" Glyph="&#xE754;" FontSize="15" Opacity="0"
+                  Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Grid>
+       <TextBlock x:Name="TorchLabel" Grid.Column="1" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+       <TextBlock x:Name="TorchPercent" Grid.Column="2" MinWidth="36" TextAlignment="Right"
+                  VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+       <ToggleSwitch x:Name="TorchSwitch" Grid.Column="3" MinWidth="0" OnContent="" OffContent=""
+                     Margin="0,-2,-8,-2" VerticalAlignment="Center" IsEnabled="False"/>
+      </Grid>
+      <Slider x:Name="TorchSlider" Minimum="1" Maximum="16" StepFrequency="1" SmallChange="1" LargeChange="4"
+              Value="16" IsEnabled="False" IsThumbToolTipEnabled="False" Margin="0,-2,0,-2"/>
+      <TextBlock x:Name="TorchHint" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
+                 AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+     </StackPanel>
+    </Border>
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
      <TextBlock x:Name="OutputHeader" FontWeight="SemiBold" VerticalAlignment="Center"/>
      <TextBlock x:Name="OutputHint" Grid.Column="1" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
