@@ -19,7 +19,7 @@
      </Grid>
      <Grid x:Name="Output"/>
      <TextBlock x:Name="RotationHeader" FontWeight="SemiBold"/>
-     <Grid x:Name="Rotation"/>
+     <Grid x:Name="RotationPills"/>
     </StackPanel>
    </Border>
    <Border Style="{StaticResource Card}">

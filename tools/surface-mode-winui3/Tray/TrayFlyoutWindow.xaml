@@ -44,7 +44,7 @@
      </StackPanel>
     </Border>
     <TextBlock x:Name="RotationHeader" FontWeight="SemiBold"/>
-    <Grid x:Name="Rotation"/>
+    <Grid x:Name="RotationPills"/>
     <TextBlock x:Name="SurfaceHeader" FontWeight="SemiBold"/>
     <Grid x:Name="Surface"/>
     <TextBlock x:Name="PerfHeader" FontWeight="SemiBold"/>

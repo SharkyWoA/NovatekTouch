@@ -27,7 +27,7 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
-        new QuickSettings(Resolution, RefreshRate, Scaling, Output, Surface, Performance, Thermal, false, OutputHint, Rotation);
+        new QuickSettings(Resolution, RefreshRate, Scaling, Output, Surface, Performance, Thermal, false, OutputHint, RotationPills);
         area = new(Area, HardwareBackend.AreaPresets.Select(p => p + "%").ToArray(), i =>
             app.Change(_ => { HardwareBackend.SaveAreaPct(HardwareBackend.AreaPresets[i]); return null; }));
         light = new(Backlight, HardwareBackend.BacklightPresets.Select(p => p + "%").ToArray(),
