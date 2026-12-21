@@ -58,6 +58,11 @@ public sealed partial class HomePage : Page
             bool on = TouchpadSmooth.IsOn;
             app.Change(h => h.SetTouchpadSmooth(on));
         };
+        AutoRotateSwitch.Toggled += (_, _) =>
+        {
+            if (updating) return;
+            app.SetAutoRotateDesktop(AutoRotateSwitch.IsOn);
+        };
         ShortcutEnabled.Toggled += (_, _) =>
         {
             if (updating) return;
@@ -80,6 +85,8 @@ public sealed partial class HomePage : Page
         ScalingHeader.Text = Lang.T("画面填充", "Scaling");
         OutputHeader.Text = Lang.T("外接显示器", "External Display");
         RotationHeader.Text = Lang.T("旋转方向", "Rotation");
+        AutoRotateSwitch.OnContent = AutoRotateSwitch.OffContent = Lang.T("自动旋转", "Auto-Rotate");
+        AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
         PerfSection.Text = Lang.T("性能", "Performance");
         ThermalHeader.Text = Lang.T("温控", "Thermal");
         TouchSection.Text = Lang.T("触控与手写笔", "Touch & Pen");
@@ -141,6 +148,7 @@ public sealed partial class HomePage : Page
         light.Select(Array.IndexOf(HardwareBackend.BacklightPresets, d.Backlight));
         posture.Select(d.Posture);
         TouchpadSmooth.IsOn = d.TouchpadSmooth;
+        AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
         bool oglFound = !string.IsNullOrEmpty(d.Graphics.AdapterKeyPath);
         ogl.Select(oglFound ? (d.Graphics.IsNativeFreedrenoActive ? 1 : 0) : -1);
         ogl.SetEnabled(0, oglFound && !app.OglBusy);

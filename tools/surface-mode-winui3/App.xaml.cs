@@ -17,6 +17,8 @@ public partial class App : Application
     internal readonly TorchService Torch = new(HardwareBackend.OpenTorchDevice);
     KeyChordListener keyRemap;
     readonly HardwareBackend hardware = new();
+    AutoRotateService autoRotate;
+    bool autoRotateDesktop;
     readonly SemaphoreSlim queue = new(1);
     readonly TelemetryBackend telemetry = new();
     readonly string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -53,6 +55,8 @@ public partial class App : Application
                 else if (line.Equals("Theme=Light", StringComparison.OrdinalIgnoreCase)) Config.IsDark = false;
                 else if (line.Equals("Lang=zh", StringComparison.OrdinalIgnoreCase)) Lang.SetZh(true);
                 else if (line.Equals("Lang=en", StringComparison.OrdinalIgnoreCase)) Lang.SetZh(false);
+                else if (line.StartsWith("AutoRotateDesktop=", StringComparison.OrdinalIgnoreCase) &&
+                         bool.TryParse(line.AsSpan(18), out bool ar)) autoRotateDesktop = ar;
                 else if (line.StartsWith("KeyMapEnabled=", StringComparison.OrdinalIgnoreCase) &&
                          bool.TryParse(line.AsSpan(14), out bool km)) KeyMapping.Enabled = km;
                 else if (line.StartsWith("VolumeDownKey=", StringComparison.OrdinalIgnoreCase) &&
@@ -93,6 +97,27 @@ public partial class App : Application
                 DeviceChanged?.Invoke();
             });
         });
+        autoRotate = new AutoRotateService(rot =>
+        {
+            main?.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (Exiting || !autoRotateDesktop) return;
+                if (Device is { } d && d.Rotation == rot) return;
+                Change(_ => HardwareBackend.SetDisplay(rotation: rot));
+            });
+        }, msg =>
+        {
+            main?.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (Exiting) return;
+                autoRotateDesktop = false;
+                HardwareError = msg;
+                SaveUiSettings();
+                SettingsChanged?.Invoke();
+                DeviceChanged?.Invoke();
+            });
+        });
+        if (autoRotateDesktop) autoRotate.SetEnabled(true);
         sampling = Timer(500, Sample);
         syncing = Timer(3000, Refresh);
         torchTimer = Timer(2000, () =>
@@ -264,6 +289,19 @@ public partial class App : Application
     }
 
     internal bool ChordDeviceConnected => keyRemap?.Connected == true;
+    internal bool AutoRotateDesktop => autoRotateDesktop;
+
+    internal void SetAutoRotateDesktop(bool enabled)
+    {
+        if (autoRotateDesktop == enabled) return;
+        autoRotateDesktop = enabled;
+        autoRotate?.SetEnabled(enabled);
+        if (autoRotate != null && autoRotate.Enabled != enabled)
+            autoRotateDesktop = autoRotate.Enabled;
+        SaveUiSettings();
+        SettingsChanged?.Invoke();
+        DeviceChanged?.Invoke();
+    }
 
     internal void UpdateKeyMapping(Action<KeyMappingConfig> update)
     {
@@ -283,6 +321,7 @@ public partial class App : Application
             string tmp = settings + ".tmp";
             string body =
                 $"Theme={Theme}\r\nLang={(Lang.IsZh ? "zh" : "en")}\r\n" +
+                $"AutoRotateDesktop={autoRotateDesktop}\r\n" +
                 $"KeyMapEnabled={KeyMapping.Enabled}\r\n" +
                 $"VolumeDownKey={KeyMapping.VolumeDown.Vk}\r\n" +
                 $"VolumeDownScan={KeyMapping.VolumeDown.ScanCode}\r\n" +
@@ -396,6 +435,7 @@ public partial class App : Application
         // off. If HID is unresponsive the driver still expires its own lease.
         await Task.WhenAny(Torch.StopAsync(), Task.Delay(2000));
         telemetry.Stop();
+        autoRotate?.Dispose();
         keyRemap?.Dispose();
         tray.Dispose();
         main.Flush();
