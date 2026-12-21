@@ -74,8 +74,8 @@ Check((int)CompatMode.DxvkDx9 == 0 && (int)CompatMode.DxvkDx8 == 1 &&
 var metrics = new TelemetryBackend();
 const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
 FieldInfo Field(string name) => typeof(TelemetryBackend).GetField(name, instance);
-var samples = (IList)Field("samples").GetValue(metrics);
-var sampleType = samples.GetType().GetGenericArguments()[0];
+var ring = (Array)Field("sampleRing").GetValue(metrics);
+var sampleType = ring.GetType().GetElementType();
 long now = Environment.TickCount64;
 Field("cachedApiPid").SetValue(metrics, 12345);
 Field("cachedApiTick").SetValue(metrics, now);
@@ -89,13 +89,31 @@ for (int i = 0; i < 100; i++)
     sampleType.GetField("MsBetween").SetValue(sample, i == 99 ? 40d : 10d);
     sampleType.GetField("MsGpu").SetValue(sample, 5d);
     sampleType.GetField("MsCpu").SetValue(sample, 2d);
-    samples.Add(sample);
+    ring.SetValue(sample, i);
 }
+Field("ringHead").SetValue(metrics, 0);
+Field("ringCount").SetValue(metrics, 100);
 typeof(TelemetryBackend).GetMethod("ComputeMetrics", instance).Invoke(metrics, null);
 double Metric(string name) => (double)Field(name).GetValue(metrics);
 Check(Math.Abs(Metric("snapFps") - 1000 / 10.3) < 1e-6 && Metric("snapLow1") == 25, "frame percentiles");
 Check(Metric("snapGpuMs") == 5 && Metric("snapCpuMs") == 2, "frame processing times");
 Check(((Queue<double>)Field("graphHistory").GetValue(metrics)).Count == 48, "frame history size");
+
+// Verify KeySender INPUT layout (40 bytes on 64-bit Windows) and shortcut config defaults/parsing.
+Size(typeof(ShengControlCenter.KeySender), "INPUT", 40);
+var km = new ShengControlCenter.KeyMappingConfig();
+Check(km.EnabledMask == 3 && km.VolumeDown.Vk == 0x2C && km.VolumeUp.Vk == 0x73, "default chord bindings");
+Check(ShengControlCenter.KeyCatalog.TryParseCode("0xB3", out int parsedHex) && parsedHex == 0xB3, "hex VK parse");
+Check(ShengControlCenter.KeyCatalog.TryParseCode("179", out int parsedDec) && parsedDec == 179, "dec VK parse");
+km.VolumeDown.Vk = 0xB3;
+km.VolumeDown.Modifiers = (uint)(ShengControlCenter.ChordMods.RCtrl | ShengControlCenter.ChordMods.RShift);
+Check(km.VolumeDown.FormatLabel() == "RCtrl + RShift + Media Play/Pause", "custom chord label");
+km.VolumeUp.UseScanCode = true;
+km.VolumeUp.ScanCode = 0x1F;
+km.VolumeUp.Extended = false;
+Check(km.VolumeUp.IsActive && km.VolumeUp.FormatLabel().Contains("SC 0x1F"), "scancode binding");
+km.VolumeUp.ScanCode = 0;
+Check(km.EnabledMask == 2, "disabled scancode mask");
 
 string dir = Directory.CreateTempSubdirectory("sheng-check").FullName;
 try
