@@ -39,6 +39,24 @@ Size(typeof(ShengControlCenter.Win32GameDisplayController), "DEVMODEW", 220);
 Size(typeof(ShengControlCenter.Win32GameDisplayController), "SYSTEM_POWER_STATUS", 12);
 Size(typeof(ShengControlCenter.Win32GameProcessProvider), "PROCESSENTRY32W", 568);
 
+// BATTERY_STATUS has a signed milliwatt rate even on AC. Reject truncated
+// and unavailable samples so callers can use the system battery state.
+{
+    byte[] status = new byte[16];
+    status[0] = 3; // online and discharging
+    BitConverter.GetBytes(-2012).CopyTo(status, 12);
+    Check(BatteryRateReader.Decode(status) == (-2012, false), "battery drain on AC");
+    status[0] = 5; // online and charging
+    BitConverter.GetBytes(1050).CopyTo(status, 12);
+    Check(BatteryRateReader.Decode(status) == (1050, true), "battery charge");
+    Check(BatteryRateReader.Decode(new byte[16]) == (0, false), "zero battery current");
+    Check(BatteryRateReader.Decode(status.AsSpan(0, 15)) == null, "short battery status");
+    foreach (int invalid in new[] { int.MinValue, 150001, -150001 }) {
+        BitConverter.GetBytes(invalid).CopyTo(status, 12);
+        Check(BatteryRateReader.Decode(status) == null, "invalid battery rate");
+    }
+}
+
 // Verify official default EQ preset (QcomAudio v2.4.3+ dax-default.xml 7-stage, 0 dB tweeter trim, DSP effects OFF)
 // and custom readback round-trip across the 312-byte kernel ABI in both ZH and EN modes.
 {

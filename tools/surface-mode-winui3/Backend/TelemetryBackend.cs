@@ -227,6 +227,8 @@ internal sealed class TelemetryBackend {
     double batWatts = 0.0;
     bool batHasWatts;
     bool batCharging;
+    readonly BatteryRateReader batteryRate = new();
+    long nextPowerRead;
 
     // Rendered snapshot
     double snapFps;
@@ -489,22 +491,26 @@ internal sealed class TelemetryBackend {
                 ramUsedGb = (ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
             }
         } catch {}
+    }
 
+    void SampleBattery(bool powerVisible) {
+        batPct = -1;
+        batHasWatts = false;
         try {
             SYSTEM_BATTERY_STATE sbs;
             if (CallNtPowerInformation(5, IntPtr.Zero, 0, out sbs, (uint)Marshal.SizeOf(typeof(SYSTEM_BATTERY_STATE))) == 0
                 && sbs.BatteryPresent != 0 && sbs.MaxCapacity > 0) {
                 batPct = Math.Max(0, Math.Min(100, (int)Math.Round(100.0 * sbs.RemainingCapacity / sbs.MaxCapacity)));
-                batCharging = (sbs.Charging != 0);
-                if (sbs.Rate != int.MinValue && Math.Abs(sbs.Rate) <= 150000) {
-                    batWatts = sbs.Rate / 1000.0;
+                batCharging = sbs.Charging != 0;
+                batHasWatts = sbs.Rate is >= -150000 and <= 150000;
+                batWatts = sbs.Rate / 1000.0;
+                if (powerVisible && batteryRate.Read() is { } live) {
+                    batCharging = live.Charging;
                     batHasWatts = true;
-                } else {
-                    batHasWatts = false;
+                    batWatts = live.Rate / 1000.0;
                 }
             }
         } catch {}
-
     }
 
     void ComputeMetrics() {
@@ -644,7 +650,7 @@ internal sealed class TelemetryBackend {
         }
     }
 
-    internal Reading Sample(bool capture) {
+    internal Reading Sample(bool capture, bool powerVisible) {
         lock (lifecycle) {
             if (!disposed && capture && !running && (readerThread == null || !readerThread.IsAlive)) {
                 pmMissing = !File.Exists(PresentMonPath);
@@ -659,11 +665,19 @@ internal sealed class TelemetryBackend {
                 lock (dataLock) { ringHead = 0; ringCount = 0; }
             }
         }
+        bool statsDue = tickCounter++ % (capture ? 2 : 4) == 0;
+        if (statsDue) SampleSystemStats();
+        // Keep the hidden tray on the system cache. While visible, check for
+        // new five-second snapshots independently of frame capture and CPU stats.
+        long now = Environment.TickCount64;
+        if (!powerVisible) nextPowerRead = 0;
+        if (powerVisible ? now >= nextPowerRead : statsDue) {
+            SampleBattery(powerVisible);
+            if (powerVisible) nextPowerRead = now + 1000;
+        }
         if (capture) {
-            if (tickCounter++ % 2 == 0) SampleSystemStats();
             ComputeMetrics();
         } else {
-            if (tickCounter++ % 4 == 0) SampleSystemStats();
             hasLiveFrames = false;
             graphHistory.Clear();
         }
