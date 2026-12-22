@@ -67,7 +67,7 @@ internal static class Program
                 SynchronizationContext.SetSynchronizationContext(
                     new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
                 var app = new App(0);
-                string[] modes = { "plain", "cards", "nocorner", "cardcache", "stackcache", "scrollview" };
+                string[] modes = { "real-scrollviewer", "real-scrollview" };
                 int idx = 0;
                 void Next()
                 {

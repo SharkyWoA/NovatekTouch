@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -12,14 +13,19 @@ namespace ShengControlCenter;
 
 internal sealed class ScrollBenchWindow : Window
 {
-    readonly List<double> deltas = new();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint hWnd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(nint hWnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, nuint dwExtraInfo);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+    readonly List<(double t, double dt)> frames = new();
     readonly Stopwatch sw = new();
     readonly string label;
     readonly Action done;
     readonly DispatcherTimer timer;
     double lastMs = -1;
     int ticks;
-    readonly object scroller;
 
     internal ScrollBenchWindow(string mode, Action onDone)
     {
@@ -33,43 +39,49 @@ internal sealed class ScrollBenchWindow : Window
             Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 243, 243, 243)),
         };
 
-        UIElement inner = BuildContent(mode);
-        if (mode == "scrollview")
+        var inner = new HomePage();
+        if (mode == "real-scrollview")
         {
+            // Wrap HomePage's inner content (unwrap MainScroll) in ScrollView
+            var oldSv = (ScrollViewer)inner.Content;
+            var body = oldSv.Content;
+            oldSv.Content = null;
             var sv = new ScrollView
             {
                 HorizontalScrollMode = ScrollingScrollMode.Disabled,
                 HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Hidden,
                 VerticalScrollBarVisibility = ScrollingScrollBarVisibility.Auto,
-                Content = inner,
+                Content = body,
             };
-            scroller = sv;
             root.Children.Add(sv);
         }
         else
         {
-            var sv = new ScrollViewer
-            {
-                HorizontalScrollMode = ScrollMode.Disabled,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = inner,
-            };
-            scroller = sv;
-            root.Children.Add(sv);
+            root.Children.Add(inner);
         }
+
         Content = root;
         Activate();
+        nint hwnd = Native.Handle(this);
+        SetForegroundWindow(hwnd);
+        GetWindowRect(hwnd, out var rect);
+        SetCursorPos((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+
         CompositionTarget.Rendering += OnRender;
         sw.Start();
-        timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
         timer.Tick += (_, _) =>
         {
             ticks++;
-            double t = ticks / 90.0;
-            double off = (1.0 - Math.Cos(t * Math.PI * 2.0)) * 0.5 * 600.0;
-            if (scroller is ScrollViewer sv) sv.ChangeView(null, off, null, true);
-            else if (scroller is ScrollView s2) s2.ScrollTo(0, off, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+            if (ticks == 1)
+            {
+                SetForegroundWindow(hwnd);
+                GetWindowRect(hwnd, out var r2);
+                SetCursorPos((r2.Left + r2.Right) / 2, (r2.Top + r2.Bottom) / 2);
+            }
+            // Real mouse wheel input (uses DirectManipulation / smooth wheel animation just like a user!)
+            if (ticks >= 5 && ticks < 85) mouse_event(0x0800, 0, 0, -180, 0);
+            else if (ticks >= 85 && ticks < 165) mouse_event(0x0800, 0, 0, 180, 0);
             if (ticks >= 180)
             {
                 timer.Stop();
@@ -82,62 +94,18 @@ internal sealed class ScrollBenchWindow : Window
         timer.Start();
     }
 
-    static UIElement BuildContent(string mode)
-    {
-        var stack = new StackPanel { MaxWidth = 1040, Spacing = 14, Padding = new Thickness(26, 20, 26, 36) };
-        if (mode == "plain")
-        {
-            for (int i = 0; i < 40; i++)
-                stack.Children.Add(new TextBlock { Text = $"Plain row #{i} — Xiaomi Pad 6S Pro Scroll Benchmark", FontSize = 18 });
-            return stack;
-        }
-        for (int c = 0; c < 6; c++)
-        {
-            var cardStack = new StackPanel { Spacing = 10 };
-            cardStack.Children.Add(new TextBlock { Text = $"Section {c}", FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            var row = new Grid { ColumnSpacing = 6 };
-            for (int k = 0; k < 4; k++)
-            {
-                row.ColumnDefinitions.Add(new ColumnDefinition());
-                var btn = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton
-                {
-                    Content = $"Option {k}",
-                    MinHeight = 36,
-                    CornerRadius = new CornerRadius(mode == "nocorner" ? 0 : 4),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    IsChecked = k == 0,
-                };
-                Grid.SetColumn(btn, k);
-                row.Children.Add(btn);
-            }
-            cardStack.Children.Add(row);
-            cardStack.Children.Add(new ToggleSwitch { OnContent = "Toggle", OffContent = "Toggle", IsOn = (c % 2 == 0) });
-            var card = new Border
-            {
-                Background = new SolidColorBrush(Microsoft.UI.Colors.White),
-                BorderBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 224, 224, 224)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(mode == "nocorner" ? 0 : 8),
-                Padding = new Thickness(20, 16, 20, 16),
-                Child = cardStack,
-            };
-            if (mode == "cardcache") card.CacheMode = new BitmapCache();
-            stack.Children.Add(card);
-        }
-        if (mode == "stackcache") stack.CacheMode = new BitmapCache();
-        return stack;
-    }
-
     void OnRender(object sender, object e)
     {
         double now = sw.Elapsed.TotalMilliseconds;
-        if (lastMs >= 0) deltas.Add(now - lastMs);
+        if (lastMs >= 0) frames.Add((now, now - lastMs));
         lastMs = now;
     }
 
     void WriteReport()
     {
-        var d = deltas.Where(x => x > 0.1).OrderBy(x => x).ToArray();
+        // Skip first 5 warmup frames
+        var sub = frames.Skip(5).ToArray();
+        var d = sub.Select(x => x.dt).OrderBy(x => x).ToArray();
         string line;
         if (d.Length == 0) line = $"{label}: NO_FRAMES";
         else
@@ -146,7 +114,8 @@ internal sealed class ScrollBenchWindow : Window
             double p50 = d[d.Length / 2];
             double p95 = d[(int)(d.Length * 0.95)];
             double max = d[^1];
-            line = $"{label,-12} frames={d.Length,3} fps={1000.0 / avg:F1} avg={avg:F2}ms p50={p50:F2}ms p95={p95:F2}ms max={max:F2}ms >10ms={d.Count(x => x > 10)} >16.7ms={d.Count(x => x > 16.7)}";
+            string hitches = string.Join(",", sub.Where(x => x.dt > 14.0).Take(12).Select(x => $"{x.t:F0}:{x.dt:F1}"));
+            line = $"{label,-16} frames={d.Length,3} fps={1000.0 / avg:F1} avg={avg:F2}ms p50={p50:F2}ms p95={p95:F2}ms max={max:F2}ms >10ms={d.Count(x => x > 10)} >16.7ms={d.Count(x => x > 16.7)} >30ms={d.Count(x => x > 30)} hitches=[{hitches}]";
         }
         File.AppendAllText(@"C:\Users\Public\scroll_bench.txt", line + "\r\n");
     }
