@@ -15,8 +15,9 @@ internal static class Program
     // A bounded message payload, never a command line from another process.
     internal const int Flyout = 8, Hud = 16, Light = 32, Dark = 64, LangZh = 128, LangEn = 256;
 
-    static int ParseLaunch(string[] args)
+    static int ParseLaunch(string[] args, out string launchPresetId)
     {
+        launchPresetId = null;
         int flags = 0;
         for (int i = 0; i < args.Length; i++)
         {
@@ -41,6 +42,10 @@ internal static class Program
                     if (lang == 0) return -1;
                     flags = (flags & ~(LangZh | LangEn)) | lang;
                     break;
+                case "--launch-preset" when ++i < args.Length:
+                    if (!GameDisplayConfig.IsValidRuleId(args[i])) return -1;
+                    launchPresetId = args[i];
+                    break;
                 default: return -1;
             }
         }
@@ -52,10 +57,10 @@ internal static class Program
     {
         if (args.Length > 0) AttachConsole(uint.MaxValue);
         if (HardwareBackend.RunCli(args) is int result) return result;
-        int request = ParseLaunch(args);
+        int request = ParseLaunch(args, out string presetId);
         if (request < 0)
         {
-            Console.Error.WriteLine("Invalid arguments. Use --show-page home|audio|graphics|fps, --show-flyout, --show-hud, --theme light|dark or --lang zh|en.");
+            Console.Error.WriteLine("Invalid arguments. Use --show-page home|audio|graphics|fps, --show-flyout, --show-hud, --theme light|dark, --lang zh|en or --launch-preset <id>.");
             return 2;
         }
 
@@ -63,14 +68,17 @@ internal static class Program
         if (!created)
         {
             HardwareBackend.NotifyLegacy();
-            return request == 0 || TrayIconService.Forward(request) ? 0 : 1;
+            bool ok = true;
+            if (request != 0) ok &= TrayIconService.Forward(request);
+            if (!string.IsNullOrEmpty(presetId)) ok &= TrayIconService.ForwardLaunchPreset(presetId);
+            return ok ? 0 : 1;
         }
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_ =>
         {
             SynchronizationContext.SetSynchronizationContext(
                 new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-            new App(request);
+            new App(request, presetId);
         });
         return 0;
     }

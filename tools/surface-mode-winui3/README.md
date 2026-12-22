@@ -42,13 +42,21 @@ $exe = '.\out\ShengControlCenter-arm64\ShengControlCenter.exe'
 & $exe --show-page fps --theme dark
 & $exe --show-flyout
 & $exe --show-hud
+& $exe --launch-preset <preset-id>
 ~~~
 
 UI requests are forwarded to the running instance. The legacy --eq and --gfx
-options open the respective pages. Hardware commands run before the UI starts.
-The existing --perf command also accepts the spelling --perf-set. Theme selection
-is saved in %APPDATA%\WinSheng\ui_settings.ini. HUD settings use the existing
-per-user registry key. The --show-hud option enables the saved HUD switch.
+options open the respective pages. `--launch-preset <preset-id>` forwards only
+a validated preset ID to the running instance, switches temporary display
+settings (`dwFlags = 0` and non-persistent panel scaling) before launching the
+saved target, and restores the baseline on exit (or next startup after a crash).
+Per-game display presets and AC/battery automatic refresh rate settings are
+saved in `%APPDATA%\WinSheng\game_display.json` (crash recovery state in
+`display_recovery.json`). Hardware commands run before the UI starts, including
+`--display-preset-status`. The existing --perf command also accepts the spelling
+`--perf-set`. Theme selection is saved in `%APPDATA%\WinSheng\ui_settings.ini`.
+HUD settings use the existing per-user registry key. The `--show-hud` option
+enables the saved HUD switch.
 
 ## Device verification
 

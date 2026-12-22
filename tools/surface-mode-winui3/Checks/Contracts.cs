@@ -35,6 +35,9 @@ Size(typeof(TelemetryBackend), "FILETIME", 8);
 Size(typeof(TelemetryBackend), "MEMORYSTATUSEX", 64);
 Size(typeof(TelemetryBackend), "SYSTEM_BATTERY_STATE", 32);
 Size(typeof(TelemetryBackend), "MODULEENTRY32W", 1080);
+Size(typeof(ShengControlCenter.Win32GameDisplayController), "DEVMODEW", 220);
+Size(typeof(ShengControlCenter.Win32GameDisplayController), "SYSTEM_POWER_STATUS", 12);
+Size(typeof(ShengControlCenter.Win32GameProcessProvider), "PROCESSENTRY32W", 568);
 
 // Verify official default EQ preset (QcomAudio v2.4.3+ dax-default.xml 7-stage, 0 dB tweeter trim, DSP effects OFF)
 // and custom readback round-trip across the 312-byte kernel ABI in both ZH and EN modes.
@@ -115,6 +118,7 @@ Check(km.VolumeUp.IsActive && km.VolumeUp.FormatLabel().Contains("SC 0x1F"), "sc
 km.VolumeUp.ScanCode = 0;
 Check(km.EnabledMask == 2, "disabled scancode mask");
 await TorchChecks.Run(Check);
+GameDisplayChecks.Run(Check);
 
 string dir = Directory.CreateTempSubdirectory("sheng-check").FullName;
 try
@@ -137,4 +141,4 @@ try
 }
 finally { Directory.Delete(dir, true); }
 
-Console.WriteLine("Interop layouts, simulated torch reports, seven QcomAudio payloads, frame metrics, PE guard and restore checks passed.");
+Console.WriteLine("Interop layouts, simulated torch reports, game display presets, seven QcomAudio payloads, frame metrics, PE guard and restore checks passed.");

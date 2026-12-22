@@ -1125,6 +1125,25 @@ internal sealed class HardwareBackend {
             Console.WriteLine("STRETCH_SET_OK stretch={0}", stretch ? 1 : 0);
             return 0;
         }
+        if (args.Length >= 1 && args[0].Equals("--display-preset-status", StringComparison.OrdinalIgnoreCase)) {
+            var cfg = ShengControlCenter.GameDisplayConfig.Load();
+            var disp = new ShengControlCenter.Win32GameDisplayController();
+            var cur = disp.GetCurrentDisplay();
+            var rec = ShengControlCenter.DisplayRecoveryState.Load();
+            int enabledRules = 0;
+            for (int i = 0; i < cfg.Rules.Count; i++) if (cfg.Rules[i].Enabled) enabledRules++;
+            Console.WriteLine("DISPLAY_PRESET_OK display={0}x{1}@{2}Hz stretch={3} ac={4} watch={5} powerRefresh={6} acHz={7} batHz={8} rules={9} enabled={10} recovery={11}",
+                cur.Width, cur.Height, cur.RefreshRate,
+                cur.StretchEnabled.HasValue ? (cur.StretchEnabled.Value ? "1" : "0") : "na",
+                disp.IsOnAcPower() ? 1 : 0,
+                cfg.WatchEnabled ? 1 : 0,
+                cfg.PowerRefresh.Enabled ? 1 : 0,
+                cfg.PowerRefresh.AcRefreshRate,
+                cfg.PowerRefresh.BatteryRefreshRate,
+                cfg.Rules.Count, enabledRules,
+                (rec != null && rec.Active) ? 1 : 0);
+            return 0;
+        }
         if (args.Length >= 1 && args[0].Equals("--status", StringComparison.OrdinalIgnoreCase)) {
             int saved = LoadSavedMode();
             int drvMode; byte flags; ushort q12;
@@ -1667,6 +1686,12 @@ internal sealed class HardwareBackend {
 
     internal static bool TryQueryPanelStretchFill(out bool stretch) =>
         TryPanelScalingEscape(0u, false, false, out stretch);
+
+    internal static bool TrySetPanelStretchFillTemporary(bool stretch) {
+        if (!TryPanelScalingEscape(1u, stretch, false, out _)) return false;
+        RedrawWindow(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0x0085u);
+        return true;
+    }
 
     internal static bool LoadSavedPanelStretchFill() {
         try {
