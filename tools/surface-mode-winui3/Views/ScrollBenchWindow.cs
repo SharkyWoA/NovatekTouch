@@ -51,7 +51,7 @@ internal sealed class ScrollBenchWindow : Window
                 HorizontalScrollMode = ScrollingScrollMode.Disabled,
                 HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Hidden,
                 VerticalScrollBarVisibility = ScrollingScrollBarVisibility.Auto,
-                Content = body,
+                Content = (UIElement)body,
             };
             root.Children.Add(sv);
         }
