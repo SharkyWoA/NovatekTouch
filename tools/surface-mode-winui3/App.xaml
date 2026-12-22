@@ -7,6 +7,20 @@
    <ResourceDictionary.MergedDictionaries>
     <controls:XamlControlsResources/>
    </ResourceDictionary.MergedDictionaries>
+   <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Default">
+     <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#F3F3F3"/>
+     <SolidColorBrush x:Key="CardSurfaceBrush" Color="#FFFFFF"/>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Light">
+     <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#F3F3F3"/>
+     <SolidColorBrush x:Key="CardSurfaceBrush" Color="#FFFFFF"/>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+     <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#202020"/>
+     <SolidColorBrush x:Key="CardSurfaceBrush" Color="#2B2B2B"/>
+    </ResourceDictionary>
+   </ResourceDictionary.ThemeDictionaries>
    <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
     <Setter Property="MinHeight" Value="36"/>
     <Setter Property="CornerRadius" Value="4"/>
@@ -18,7 +32,7 @@
     <Setter Property="OffContent" Value=""/>
    </Style>
    <Style x:Key="Card" TargetType="Border">
-    <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="Background" Value="{ThemeResource CardSurfaceBrush}"/>
     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="8"/>
