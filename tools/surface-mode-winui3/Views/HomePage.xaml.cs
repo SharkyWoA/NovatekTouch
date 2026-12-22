@@ -14,6 +14,7 @@ public sealed partial class HomePage : Page
     readonly App app = App.Instance;
     readonly Pills area, light, posture, ogl;
     bool updating, scrolling, dirtyDevice, dirtyStats;
+    string[] lastPenLabels;
 
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int vKey);
@@ -105,10 +106,14 @@ public sealed partial class HomePage : Page
         int midIdx = app.Device?.Middle ?? Middle.SelectedIndex;
         int lowIdx = app.Device?.Lower ?? Lower.SelectedIndex;
         var penLabels = Enumerable.Range(0, 4).Select(HardwareBackend.PenActionLabel).ToArray();
-        Middle.ItemsSource = penLabels;
-        Lower.ItemsSource = penLabels;
-        if (midIdx >= 0) Middle.SelectedIndex = midIdx;
-        if (lowIdx >= 0) Lower.SelectedIndex = lowIdx;
+        if (lastPenLabels == null || !lastPenLabels.SequenceEqual(penLabels))
+        {
+            lastPenLabels = penLabels;
+            Middle.ItemsSource = penLabels;
+            Lower.ItemsSource = penLabels;
+        }
+        if (midIdx >= 0 && Middle.SelectedIndex != midIdx) Middle.SelectedIndex = midIdx;
+        if (lowIdx >= 0 && Lower.SelectedIndex != lowIdx) Lower.SelectedIndex = lowIdx;
         PairBtn.Content = Lang.T("配对触控笔", "Pair Pen");
         PenSettingsBtn.Content = Lang.T("笔设置", "Pen Settings");
         KeyboardSection.Text = Lang.T("键盘与形态", "Keyboard & Posture");

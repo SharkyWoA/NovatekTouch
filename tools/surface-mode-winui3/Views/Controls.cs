@@ -60,7 +60,6 @@ internal sealed class Pills
 
     internal void Select(int index)
     {
-        if (selected == index) return;
         selected = index;
         for (int i = 0; i < buttons.Length; i++)
         {

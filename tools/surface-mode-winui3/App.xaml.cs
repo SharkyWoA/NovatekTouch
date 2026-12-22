@@ -47,6 +47,9 @@ public partial class App : Application
         initialRequest = request;
         initialPresetId = presetId;
         InitializeComponent();
+        UnhandledException += (_, e) => LogCrash("WinUI", e.Exception, e.Message);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash("AppDomain", e.ExceptionObject as Exception, e.ExceptionObject?.ToString());
+        TaskScheduler.UnobservedTaskException += (_, e) => LogCrash("TaskScheduler", e.Exception, e.Exception?.Message);
         Config.IsDark = false;
         Lang.SetZh(Lang.DetectSystemZh());
         try
@@ -330,7 +333,6 @@ public partial class App : Application
         if (autoRotate != null && autoRotate.Enabled != enabled)
             autoRotateDesktop = autoRotate.Enabled;
         SaveUiSettings();
-        SettingsChanged?.Invoke();
         DeviceChanged?.Invoke();
     }
 
@@ -339,8 +341,19 @@ public partial class App : Application
         update(KeyMapping);
         SaveUiSettings();
         keyRemap?.RequestSync(force: true);
-        SettingsChanged?.Invoke();
         DeviceChanged?.Invoke();
+    }
+
+    void LogCrash(string source, Exception ex, string message)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(settings);
+            Directory.CreateDirectory(dir);
+            string line = $"[{DateTime.Now:O}] [{source}] hr=0x{(ex?.HResult ?? 0):X8} {ex?.GetType().FullName}: {message}\r\n{ex?.StackTrace}\r\n";
+            File.AppendAllText(Path.Combine(dir, "crash.log"), line);
+        }
+        catch { }
     }
 
     void SaveUiSettings()
