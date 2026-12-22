@@ -22,6 +22,43 @@
     </Grid>
    </Border>
    <Border Style="{StaticResource Card}">
+    <StackPanel Spacing="10">
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="PowerRefreshSection" Style="{StaticResource Section}" VerticalAlignment="Center"/>
+      <ToggleSwitch Grid.Column="1" x:Name="PowerRefreshToggle" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+     </Grid>
+     <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+      <ComboBox x:Name="AcRateBox" MinHeight="40" HorizontalAlignment="Stretch"/>
+      <ComboBox x:Name="BatteryRateBox" Grid.Column="1" MinHeight="40" HorizontalAlignment="Stretch"/>
+     </Grid>
+     <TextBlock x:Name="PowerRefreshHint" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+    </StackPanel>
+   </Border>
+   <Border Style="{StaticResource Card}">
+    <StackPanel x:Name="DisplayPresetPanel" Spacing="12">
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="DisplayPresetSection" Style="{StaticResource Section}" VerticalAlignment="Center"/>
+      <ToggleSwitch Grid.Column="1" x:Name="AutoWatchToggle" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+     </Grid>
+     <TextBlock x:Name="DisplayLiveStatus" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+     <Border x:Name="ActivePresetBanner" Visibility="Collapsed" Padding="12,8" CornerRadius="6"
+      Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+       <TextBlock x:Name="ActivePresetText" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/>
+       <Button x:Name="ActiveRestoreBtn" Grid.Column="1" Click="RestoreDesktop"/>
+      </Grid>
+     </Border>
+     <StackPanel Orientation="Horizontal" Spacing="8">
+      <Button x:Name="AddPresetBtn" Click="AddDisplayPreset" Style="{StaticResource AccentButtonStyle}" MinHeight="40"/>
+      <Button x:Name="ScanPresetBtn" Click="ScanDisplayProcesses"/>
+      <Button x:Name="RestoreDesktopBtn" Click="RestoreDesktop"/>
+     </StackPanel>
+     <TextBlock x:Name="DisplayPresetStatus" TextWrapping="Wrap" Visibility="Collapsed"/>
+     <StackPanel x:Name="DisplayCandidates" Spacing="8"/>
+     <StackPanel x:Name="DisplayRules" Spacing="10"/>
+    </StackPanel>
+   </Border>
+   <Border Style="{StaticResource Card}">
     <StackPanel x:Name="Accelerator" Spacing="12">
      <TextBlock x:Name="GameSection" Style="{StaticResource Section}"/>
      <StackPanel Orientation="Horizontal" Spacing="8">

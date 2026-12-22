@@ -24,6 +24,8 @@ public partial class App : Application
     readonly string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "WinSheng", "ui_settings.ini");
     readonly int initialRequest;
+    readonly string initialPresetId;
+    internal GameDisplayService GameDisplay { get; private set; }
     TrayIconService tray;
     TrayFlyoutWindow flyout;
     FpsHudWindow overlay;
@@ -40,9 +42,10 @@ public partial class App : Application
     internal nint MainHandle => Native.Handle(main);
     internal ElementTheme Theme => Config.IsDark ? ElementTheme.Dark : ElementTheme.Light;
 
-    internal App(int request)
+    internal App(int request, string presetId = null)
     {
         initialRequest = request;
+        initialPresetId = presetId;
         InitializeComponent();
         Config.IsDark = false;
         Lang.SetZh(Lang.DetectSystemZh());
@@ -87,7 +90,10 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         main = new MainWindow();
-        tray = new TrayIconService(Launch, ToggleFlyout, Refresh, OnDisplayChanged, ExitApp);
+        GameDisplay = new GameDisplayService(Refresh);
+        tray = new TrayIconService(Launch, ToggleFlyout, Refresh, OnDisplayChanged, ExitApp,
+            powerChanged: () => GameDisplay?.OnPowerBroadcast(),
+            launchPreset: id => _ = HandleLaunchPresetAsync(id));
         keyRemap = new KeyChordListener(() => KeyMapping, msg =>
         {
             main?.DispatcherQueue.TryEnqueue(() =>
@@ -139,6 +145,26 @@ public partial class App : Application
         Launch(initialRequest);
         Refresh();
         Sample();
+        _ = InitGameDisplayAsync();
+    }
+
+    async Task InitGameDisplayAsync()
+    {
+        if (GameDisplay == null || Exiting) return;
+        await GameDisplay.InitializeAsync();
+        if (!Exiting && !string.IsNullOrEmpty(initialPresetId))
+            await HandleLaunchPresetAsync(initialPresetId);
+    }
+
+    async Task HandleLaunchPresetAsync(string ruleId)
+    {
+        if (GameDisplay == null || Exiting) return;
+        var res = await GameDisplay.LaunchPresetAsync(ruleId);
+        if (!res.Success && !string.IsNullOrEmpty(res.Message) && !Exiting)
+        {
+            HardwareError = res.Message;
+            DeviceChanged?.Invoke();
+        }
     }
 
     internal static DispatcherTimer Timer(int ms, Action action)
@@ -435,6 +461,7 @@ public partial class App : Application
         // off. If HID is unresponsive the driver still expires its own lease.
         await Task.WhenAny(Torch.StopAsync(), Task.Delay(2000));
         telemetry.Stop();
+        GameDisplay?.Dispose();
         autoRotate?.Dispose();
         keyRemap?.Dispose();
         tray.Dispose();
