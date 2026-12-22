@@ -39,7 +39,7 @@ internal sealed class ScrollBenchWindow : Window
             var sv = new ScrollView
             {
                 HorizontalScrollMode = ScrollingScrollMode.Disabled,
-                HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Disabled,
+                HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Hidden,
                 VerticalScrollBarVisibility = ScrollingScrollBarVisibility.Auto,
                 Content = inner,
             };
@@ -50,9 +50,9 @@ internal sealed class ScrollBenchWindow : Window
         {
             var sv = new ScrollViewer
             {
-                HorizontalScrollMode = ScrollingScrollMode.Disabled,
-                HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollingScrollBarVisibility.Auto,
+                HorizontalScrollMode = ScrollMode.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = inner,
             };
             scroller = sv;

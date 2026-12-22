@@ -61,8 +61,9 @@ internal static class Program
         {
             System.IO.File.WriteAllText(@"C:\Users\Public\scroll_bench.txt", "START\r\n");
             WinRT.ComWrappersSupport.InitializeComWrappers();
-            Application.Start(_ =>
+            Application.Start(param =>
             {
+                _ = param;
                 SynchronizationContext.SetSynchronizationContext(
                     new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
                 var app = new App(0);
@@ -77,9 +78,11 @@ internal static class Program
                         return;
                     }
                     string m = modes[idx++];
-                    _ = new ScrollBenchWindow(m, Next);
+                    ScrollBenchWindow w = new(m, Next);
+                    GC.KeepAlive(w);
                 }
                 DispatcherQueue.GetForCurrentThread().TryEnqueue(Next);
+                GC.KeepAlive(app);
             });
             return 0;
         }
