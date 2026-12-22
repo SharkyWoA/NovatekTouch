@@ -68,10 +68,13 @@ public sealed partial class HomePage : Page
         app.DeviceChanged += Update;
         app.StatsChanged += ReadStats;
         app.SettingsChanged += ApplyLang;
-        MainScroll.ViewChanging += (_, _) => scrolling = true;
-        MainScroll.ViewChanged += (_, e) =>
+        MainScroll.StateChanged += (s, _) =>
         {
-            if (e.IsIntermediate) return;
+            if (s.State != ScrollingInteractionState.Idle)
+            {
+                scrolling = true;
+                return;
+            }
             scrolling = false;
             if (dirtyDevice) { dirtyDevice = false; Update(); }
             if (dirtyStats) { dirtyStats = false; ReadStats(); }
