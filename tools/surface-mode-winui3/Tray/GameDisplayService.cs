@@ -84,6 +84,8 @@ internal sealed class GameDisplayService : IDisposable
 
     internal GameDisplayConfig GetConfigSnapshot() => engine.GetConfigSnapshot();
 
+    internal bool IsPresetActive => engine.GetStatus().State != GameDisplayState.Idle;
+
     internal Task<GameDisplayStatus> GetStatusAsync() => Task.Run(() => engine.GetStatus());
 
     internal Task<List<DisplayModeInfo>> EnumSupportedModesAsync() => Task.Run(() => display.EnumSupportedModes());

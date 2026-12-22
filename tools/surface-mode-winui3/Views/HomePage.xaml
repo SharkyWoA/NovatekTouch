@@ -53,6 +53,33 @@
    </Border>
    <Border Style="{StaticResource Card}">
     <StackPanel Spacing="10">
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="EdgeSection" Style="{StaticResource Section}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="EdgeStatus" Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+     </Grid>
+     <TextBlock x:Name="EdgeHint" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <ToggleSwitch x:Name="EdgeEnabledSwitch" MinWidth="0" VerticalAlignment="Center"/>
+      <Button x:Name="EdgeConfigBtn" Grid.Column="1" VerticalAlignment="Center" Click="EditEdgeGestures"/>
+     </Grid>
+     <StackPanel x:Name="EdgeQuickPanel" Spacing="6" Visibility="Collapsed">
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+       <CheckBox x:Name="EdgeLeftCheck"/>
+       <CheckBox x:Name="EdgeRightCheck" Grid.Column="1"/>
+      </Grid>
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+       <CheckBox x:Name="EdgeTopCheck"/>
+       <CheckBox x:Name="EdgeBackCheck" Grid.Column="1"/>
+      </Grid>
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+       <CheckBox x:Name="EdgeFsPauseCheck"/>
+       <CheckBox x:Name="EdgePenPauseCheck" Grid.Column="1"/>
+      </Grid>
+     </StackPanel>
+    </StackPanel>
+   </Border>
+   <Border Style="{StaticResource Card}">
+    <StackPanel Spacing="10">
      <TextBlock x:Name="KeyboardSection" Style="{StaticResource Section}"/>
      <Grid x:Name="Backlight"/>
      <StackPanel Orientation="Horizontal" Spacing="8">

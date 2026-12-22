@@ -69,6 +69,32 @@ public sealed partial class HomePage : Page
             bool on = ShortcutEnabled.IsOn;
             app.UpdateKeyMapping(m => m.Enabled = on);
         };
+        EdgeEnabledSwitch.Toggled += (_, _) =>
+        {
+            if (updating || app.EdgeGestures == null) return;
+            var cfg = app.EdgeGestures.GetConfigSnapshot();
+            cfg.Enabled = EdgeEnabledSwitch.IsOn;
+            app.EdgeGestures.UpdateConfig(cfg, applyWindowsSwipes: false, out _);
+            RefreshEdgeGestureControls();
+        };
+        foreach (var chk in new[] { EdgeLeftCheck, EdgeRightCheck, EdgeTopCheck, EdgeBackCheck, EdgeFsPauseCheck, EdgePenPauseCheck })
+        {
+            chk.Click += (_, _) =>
+            {
+                if (updating || app.EdgeGestures == null) return;
+                var cfg = app.EdgeGestures.GetConfigSnapshot();
+                cfg.LeftEnabled = EdgeLeftCheck.IsChecked == true;
+                cfg.RightEnabled = EdgeRightCheck.IsChecked == true;
+                cfg.TopEnabled = EdgeTopCheck.IsChecked == true;
+                cfg.BackEnabled = EdgeBackCheck.IsChecked == true;
+                cfg.PauseInFullscreen = EdgeFsPauseCheck.IsChecked == true;
+                cfg.PauseOnPenProximity = EdgePenPauseCheck.IsChecked == true;
+                app.EdgeGestures.UpdateConfig(cfg, applyWindowsSwipes: false, out _);
+                RefreshEdgeGestureControls();
+            };
+        }
+        if (app.EdgeGestures != null)
+            app.EdgeGestures.StateChanged += OnEdgeGestureStateChanged;
         app.DeviceChanged += Update;
         app.StatsChanged += ReadStats;
         app.SettingsChanged += ApplyLang;
@@ -115,8 +141,65 @@ public sealed partial class HomePage : Page
         ShortcutEnabled.OnContent = ShortcutEnabled.OffContent = Lang.T("电源组合键", "Power Chords");
         VolDownLabel.Text = Lang.T("电源 + 音量减", "Power + Volume Down");
         VolUpLabel.Text = Lang.T("电源 + 音量加", "Power + Volume Up");
+        EdgeSection.Text = Lang.T("边缘触控手势", "Edge Touch Gestures");
+        EdgeHint.Text = Lang.T(
+            "左滑调亮度，右滑调音量，顶部下拉唤出控制中心浮窗，双侧向内滑返回（默认关闭，支持全屏与手写笔自动避让）。",
+            "Slide left for brightness, right for volume, pull down top for the Control Center flyout, swipe inward for Back (off by default, auto-pauses in fullscreen and near stylus).");
+        EdgeEnabledSwitch.OnContent = EdgeEnabledSwitch.OffContent = Lang.T("启用边缘手势", "Enable Edge Gestures");
+        EdgeConfigBtn.Content = Lang.T("手势设置", "Configure");
+        EdgeLeftCheck.Content = Lang.T("左侧调亮度", "Left Brightness");
+        EdgeRightCheck.Content = Lang.T("右侧调音量", "Right Volume");
+        EdgeTopCheck.Content = Lang.T("顶部下拉浮窗", "Top Pull Flyout");
+        EdgeBackCheck.Content = Lang.T("侧滑返回", "Inward Back");
+        EdgeFsPauseCheck.Content = Lang.T("全屏应用自动暂停", "Auto-Pause Fullscreen");
+        EdgePenPauseCheck.Content = Lang.T("手写笔靠近自动避让", "Auto-Pause Near Pen");
         RefreshShortcutControls();
+        RefreshEdgeGestureControls();
         updating = false;
+    }
+
+    void OnEdgeGestureStateChanged()
+    {
+        DispatcherQueue?.TryEnqueue(RefreshEdgeGestureControls);
+    }
+
+    void RefreshEdgeGestureControls()
+    {
+        if (app.EdgeGestures == null) return;
+        var cfg = app.EdgeGestures.GetConfigSnapshot();
+        var st = app.EdgeGestures.GetStatusSnapshot();
+        bool prev = updating;
+        updating = true;
+        EdgeEnabledSwitch.IsOn = cfg.Enabled;
+        EdgeQuickPanel.Visibility = cfg.Enabled ? Visibility.Visible : Visibility.Collapsed;
+        EdgeLeftCheck.Content = cfg.SwapLeftRight
+            ? Lang.T("左侧调音量", "Left Volume")
+            : Lang.T("左侧调亮度", "Left Brightness");
+        EdgeRightCheck.Content = cfg.SwapLeftRight
+            ? Lang.T("右侧调亮度", "Right Brightness")
+            : Lang.T("右侧调音量", "Right Volume");
+        EdgeLeftCheck.IsChecked = cfg.LeftEnabled;
+        EdgeRightCheck.IsChecked = cfg.RightEnabled;
+        EdgeTopCheck.IsChecked = cfg.TopEnabled;
+        EdgeBackCheck.IsChecked = cfg.BackEnabled;
+        EdgeFsPauseCheck.IsChecked = cfg.PauseInFullscreen;
+        EdgePenPauseCheck.IsChecked = cfg.PauseOnPenProximity;
+
+        if (!cfg.Enabled)
+            EdgeStatus.Text = Lang.T("已关闭", "Off");
+        else if (st.PausedFullscreen)
+            EdgeStatus.Text = Lang.T("全屏避让中", "Paused (Fullscreen)");
+        else if (st.PausedPen)
+            EdgeStatus.Text = Lang.T("手写笔避让中", "Paused (Pen)");
+        else if (cfg.UseRawHidPassive)
+            EdgeStatus.Text = st.RawTouchSeen
+                ? Lang.T("Raw HID 旁路 (已收到触摸)", "Raw HID Passive (Active)")
+                : Lang.T("Raw HID 旁路 (等待触摸)", "Raw HID Passive");
+        else
+            EdgeStatus.Text = st.RawHidActive
+                ? Lang.T("运行中 (边条 + HID 顶边)", "Active (Strip + HID Top)")
+                : Lang.T("运行中 (边条模式)", "Active (Strip)");
+        updating = prev;
     }
 
     void RefreshShortcutControls()
@@ -168,6 +251,162 @@ public sealed partial class HomePage : Page
     async void PenSettings(object sender, RoutedEventArgs e) => await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:pen"));
     void EditVolDown(object sender, RoutedEventArgs e) => _ = OpenShortcutEditor(isUp: false);
     void EditVolUp(object sender, RoutedEventArgs e) => _ = OpenShortcutEditor(isUp: true);
+    void EditEdgeGestures(object sender, RoutedEventArgs e) => _ = OpenEdgeGestureDialog();
+
+    async System.Threading.Tasks.Task OpenEdgeGestureDialog()
+    {
+        if (app.EdgeGestures == null) return;
+        var draft = app.EdgeGestures.GetConfigSnapshot();
+        var st = app.EdgeGestures.GetStatusSnapshot();
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 380 };
+        var captureModeBox = new ComboBox
+        {
+            Header = Lang.T("捕获方式", "Capture Mode"),
+            ItemsSource = new[]
+            {
+                Lang.T("透明边条 + Novatek HID 顶边兜底 (推荐)", "Transparent Strips + Novatek HID Top Fallback (Recommended)"),
+                Lang.T("纯 Novatek Raw HID 旁路 (零遮挡，原应用同步收到触摸)", "Novatek Raw HID Passive (Zero Blocking, Apps Still Receive Touch)"),
+            },
+            SelectedIndex = draft.UseRawHidPassive ? 1 : 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var backKeyBox = new ComboBox
+        {
+            Header = Lang.T("侧滑返回按键", "Back Swipe Key"),
+            ItemsSource = new[] { "Alt + Left", Lang.T("浏览器后退键 (VK_BROWSER_BACK)", "Browser Back (VK_BROWSER_BACK)") },
+            SelectedIndex = draft.BackUseBrowserKey ? 1 : 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var swapChk = new CheckBox { Content = Lang.T("左右功能互换 (左音量 / 右亮度)", "Swap Left / Right (Left Volume, Right Brightness)"), IsChecked = draft.SwapLeftRight };
+        var invertChk = new CheckBox { Content = Lang.T("反转上下滑动方向", "Invert Vertical Slide Direction"), IsChecked = draft.InvertSlide };
+        var osdChk = new CheckBox { Content = Lang.T("显示轻量浮条与返回箭头", "Show Floating OSD & Back Indicator"), IsChecked = draft.ShowOsd };
+
+        Slider MakeSlider(string header, int min, int max, int value) => new()
+        {
+            Header = header,
+            Minimum = min,
+            Maximum = max,
+            Value = value,
+            StepFrequency = 1,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+        var widthSl = MakeSlider(Lang.T("边条触发宽度 (DIP)", "Strip Width (DIP)"), 8, 32, draft.StripWidthDip);
+        var insetSl = MakeSlider(Lang.T("侧边内移距离 (DIP)", "Side Edge Inset (DIP)"), 0, 24, draft.StripInsetDip);
+        var slopSl = MakeSlider(Lang.T("起手防误触死区 (DIP)", "Start Dead-Zone (DIP)"), 6, 24, draft.SlopDip);
+        var travelSl = MakeSlider(Lang.T("满行程占屏高比例 (%)", "Full-Range Travel (% Screen Height)"), 25, 90, draft.TravelPercent);
+        var backDistSl = MakeSlider(Lang.T("侧滑返回触发距离 (DIP)", "Back Swipe Distance (DIP)"), 28, 96, draft.BackDistanceDip);
+
+        var winLeftChk = new CheckBox { Content = Lang.T("关闭 Windows 左侧新闻/小组件边缘侧滑 (HKCU)", "Disable Windows Left Edge Swipe / Widgets (HKCU)"), IsChecked = draft.DisableWinLeftEdge };
+        var winRightChk = new CheckBox { Content = Lang.T("关闭 Windows 右侧通知中心边缘侧滑 (HKCU)", "Disable Windows Right Edge Swipe / Notifications (HKCU)"), IsChecked = draft.DisableWinRightEdge };
+        var winHint = new TextBlock
+        {
+            Text = Lang.T("修改当前用户注册表前自动备份原值，取消勾选并保存即还原；若系统仍抢先触发，注销重登即可生效。",
+                "Original HKCU values are backed up before changing and restored when unchecked and saved. Sign out and back in if Explorer still intercepts."),
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        };
+
+        var diagText = new TextBlock
+        {
+            Text = Lang.T(
+                $"运行计数: 顶边起手 {st.TopStarts}, 顶边展开 {st.TopOpens}, 侧滑返回 {st.BackTriggers}",
+                $"Session counters: top starts {st.TopStarts}, top opens {st.TopOpens}, back triggers {st.BackTriggers}"),
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        };
+        var probeText = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var actionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var probeBtn = new Button { Content = Lang.T("检测亮度与音量接口", "Probe Brightness & Volume") };
+        var resetBtn = new Button { Content = Lang.T("恢复默认参数", "Reset Tuning") };
+        actionRow.Children.Add(probeBtn);
+        actionRow.Children.Add(resetBtn);
+
+        probeBtn.Click += async (_, _) =>
+        {
+            probeBtn.IsEnabled = false;
+            probeText.Visibility = Visibility.Visible;
+            probeText.Text = Lang.T("正在只读检测...", "Probing hardware...");
+            var p = await app.EdgeGestures.ProbeHardwareAsync();
+            string briPart = p.BrightnessOk
+                ? Lang.T($"亮度 {p.Brightness}% ({(p.IsShengPanel ? "XMI6500" : "WMI")})", $"Brightness {p.Brightness}% ({(p.IsShengPanel ? "XMI6500" : "WMI")})")
+                : $"Brightness err 0x{unchecked((uint)p.BrightnessHr):X8}";
+            string volPart = p.VolumeOk
+                ? Lang.T($"音量 {p.Volume}%{(p.Muted ? " (已静音)" : "")}", $"Volume {p.Volume}%{(p.Muted ? " (Muted)" : "")}")
+                : $"Volume err 0x{unchecked((uint)p.VolumeHr):X8}";
+            probeText.Text = $"{briPart}   |   {volPart}";
+            probeBtn.IsEnabled = true;
+        };
+
+        resetBtn.Click += (_, _) =>
+        {
+            draft.ResetGestureTuning();
+            captureModeBox.SelectedIndex = draft.UseRawHidPassive ? 1 : 0;
+            backKeyBox.SelectedIndex = draft.BackUseBrowserKey ? 1 : 0;
+            swapChk.IsChecked = draft.SwapLeftRight;
+            invertChk.IsChecked = draft.InvertSlide;
+            osdChk.IsChecked = draft.ShowOsd;
+            widthSl.Value = draft.StripWidthDip;
+            insetSl.Value = draft.StripInsetDip;
+            slopSl.Value = draft.SlopDip;
+            travelSl.Value = draft.TravelPercent;
+            backDistSl.Value = draft.BackDistanceDip;
+        };
+
+        foreach (UIElement el in new UIElement[]
+        {
+            captureModeBox, backKeyBox, swapChk, invertChk, osdChk,
+            widthSl, insetSl, slopSl, travelSl, backDistSl,
+            winLeftChk, winRightChk, winHint, actionRow, probeText, diagText
+        })
+            panel.Children.Add(el);
+
+        var scroll = new ScrollViewer
+        {
+            Content = panel,
+            MaxHeight = 520,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = Lang.T("边缘触控手势设置", "Edge Touch Gesture Settings"),
+            Content = scroll,
+            PrimaryButtonText = Lang.T("保存", "Save"),
+            CloseButtonText = Lang.T("取消", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Primary)
+        {
+            draft.UseRawHidPassive = captureModeBox.SelectedIndex == 1;
+            draft.BackUseBrowserKey = backKeyBox.SelectedIndex == 1;
+            draft.SwapLeftRight = swapChk.IsChecked == true;
+            draft.InvertSlide = invertChk.IsChecked == true;
+            draft.ShowOsd = osdChk.IsChecked == true;
+            draft.StripWidthDip = (int)Math.Round(widthSl.Value);
+            draft.StripInsetDip = (int)Math.Round(insetSl.Value);
+            draft.SlopDip = (int)Math.Round(slopSl.Value);
+            draft.TravelPercent = (int)Math.Round(travelSl.Value);
+            draft.BackDistanceDip = (int)Math.Round(backDistSl.Value);
+            bool prevWinLeft = app.EdgeGestures.GetConfigSnapshot().DisableWinLeftEdge;
+            bool prevWinRight = app.EdgeGestures.GetConfigSnapshot().DisableWinRightEdge;
+            draft.DisableWinLeftEdge = winLeftChk.IsChecked == true;
+            draft.DisableWinRightEdge = winRightChk.IsChecked == true;
+            bool applyWin = draft.DisableWinLeftEdge != prevWinLeft || draft.DisableWinRightEdge != prevWinRight;
+            string err = app.EdgeGestures.UpdateConfig(draft, applyWindowsSwipes: applyWin, out _);
+            if (!string.IsNullOrEmpty(err))
+            {
+                ErrorText.Text = err;
+                ErrorText.Visibility = Visibility.Visible;
+            }
+            RefreshEdgeGestureControls();
+        }
+    }
 
     async System.Threading.Tasks.Task OpenShortcutEditor(bool isUp)
     {

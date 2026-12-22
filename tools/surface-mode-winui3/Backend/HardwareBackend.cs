@@ -1144,6 +1144,32 @@ internal sealed class HardwareBackend {
                 (rec != null && rec.Active) ? 1 : 0);
             return 0;
         }
+        if (args.Length >= 1 && args[0].Equals("--edge-gesture-status", StringComparison.OrdinalIgnoreCase)) {
+            var ecfg = ShengControlCenter.EdgeGestureConfig.Load();
+            var swMgr = new ShengControlCenter.WindowsEdgeSwipeManager();
+            swMgr.TryQueryManagedState(out bool winLeft, out bool winRight);
+            using var hw = new ShengControlCenter.EdgeHardwareController();
+            bool bOk = hw.TryReadBrightness(out int bri, out bool shengPanel, out int bHr);
+            bool vOk = hw.TryReadVolume(out int vol, out bool muted, out int vHr);
+            Console.WriteLine("EDGE_GESTURE_OK enabled={0} mode={1} left={2} right={3} top={4} back={5} fsPause={6} penPause={7} winLeft={8} winRight={9} bri={10} sheng={11} briHr=0x{12:X8} vol={13} muted={14} volHr=0x{15:X8}",
+                ecfg.Enabled ? 1 : 0,
+                ecfg.UseRawHidPassive ? "raw" : "strip",
+                ecfg.LeftEnabled ? 1 : 0,
+                ecfg.RightEnabled ? 1 : 0,
+                ecfg.TopEnabled ? 1 : 0,
+                ecfg.BackEnabled ? 1 : 0,
+                ecfg.PauseInFullscreen ? 1 : 0,
+                ecfg.PauseOnPenProximity ? 1 : 0,
+                winLeft ? 1 : 0,
+                winRight ? 1 : 0,
+                bOk ? bri : -1,
+                shengPanel ? 1 : 0,
+                unchecked((uint)bHr),
+                vOk ? vol : -1,
+                muted ? 1 : 0,
+                unchecked((uint)vHr));
+            return 0;
+        }
         if (args.Length >= 1 && args[0].Equals("--status", StringComparison.OrdinalIgnoreCase)) {
             int saved = LoadSavedMode();
             int drvMode; byte flags; ushort q12;
