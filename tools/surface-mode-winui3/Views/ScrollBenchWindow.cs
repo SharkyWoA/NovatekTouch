@@ -188,8 +188,13 @@ internal sealed class ScrollBenchRunner
         var sub = frames.Skip(5).ToArray();
         var d = sub.Select(x => x.dt).OrderBy(x => x).ToArray();
         int moved = 0;
+        double maxStep = 0;
         for (int i = 1; i < sub.Length; i++)
-            if (Math.Abs(sub[i].off - sub[i - 1].off) > 0.1) moved++;
+        {
+            double delta = Math.Abs(sub[i].off - sub[i - 1].off);
+            if (delta > 0.1) moved++;
+            if (delta > maxStep) maxStep = delta;
+        }
         string line;
         if (d.Length == 0) line = $"{label}: NO_FRAMES";
         else
@@ -199,7 +204,7 @@ internal sealed class ScrollBenchRunner
             double p95 = d[(int)(d.Length * 0.95)];
             double max = d[^1];
             string hitches = string.Join(",", sub.Where(x => x.dt > 14.0).Take(10).Select(x => $"{x.t:F0}:{x.dt:F1}"));
-            line = $"{label,-18} n={d.Length,3} moved={moved,3} off=[{minOff:F0}..{maxOff:F0}] fps={1000.0 / avg:F1} avg={avg:F2}ms p50={p50:F2} p95={p95:F2} max={max:F2} >10={d.Count(x => x > 10)} >16.7={d.Count(x => x > 16.7)} app={appCpu:F1}% dwm={dwmCpu:F1}% hitches=[{hitches}]";
+            line = $"{label,-18} n={d.Length,3} moved={moved,3} maxStep={maxStep:F1} off=[{minOff:F0}..{maxOff:F0}] fps={1000.0 / avg:F1} avg={avg:F2}ms p50={p50:F2} p95={p95:F2} max={max:F2} >10={d.Count(x => x > 10)} >16.7={d.Count(x => x > 16.7)} app={appCpu:F1}% dwm={dwmCpu:F1}% hitches=[{hitches}]";
         }
         File.AppendAllText(@"C:\Users\Public\scroll_bench.txt", line + "\r\n");
     }

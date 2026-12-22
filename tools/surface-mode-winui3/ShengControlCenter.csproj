@@ -25,7 +25,7 @@
     <Compile Remove="Checks/**/*.cs" />
     <Content Remove="Checks/**" />
     <None Remove="Checks/**" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
   </ItemGroup>
 </Project>
