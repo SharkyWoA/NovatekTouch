@@ -115,10 +115,7 @@ internal sealed class QuickSettings : IDisposable
         if (output != null)
             topology = new(output, Outputs, i => app.Change(_ => HardwareBackend.SetDisplay(topology: i)));
         if (rotation != null)
-            this.rotation = new(rotation, Rotations, i => {
-                if (app.AutoRotateDesktop) app.SetAutoRotateDesktop(false);
-                app.Change(_ => HardwareBackend.SetDisplay(rotation: i));
-            });
+            this.rotation = new(rotation, Rotations, i => app.Change(_ => HardwareBackend.SetDisplay(rotation: i)));
         surfaces = new(surface, SurfaceNames, i => app.Change(_ => {
             HardwareBackend.SaveMode(i);
             return null;
