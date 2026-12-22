@@ -23,47 +23,20 @@
    </ResourceDictionary.ThemeDictionaries>
    <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
     <Setter Property="MinHeight" Value="36"/>
-    <Setter Property="CornerRadius" Value="0"/>
-   </Style>
-   <Style TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
-    <Setter Property="CornerRadius" Value="0"/>
-   </Style>
-   <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
-    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="CornerRadius" Value="4"/>
    </Style>
    <Style TargetType="ToggleSwitch" BasedOn="{StaticResource DefaultToggleSwitchStyle}">
     <Setter Property="MinWidth" Value="0"/>
     <Setter Property="MinHeight" Value="40"/>
-    <Setter Property="CornerRadius" Value="0"/>
     <Setter Property="OnContent" Value=""/>
     <Setter Property="OffContent" Value=""/>
    </Style>
-   <Style x:Key="Card" TargetType="ContentControl">
+   <Style x:Key="Card" TargetType="Border">
     <Setter Property="Background" Value="{ThemeResource CardSurfaceBrush}"/>
     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Padding" Value="20,16"/>
-    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
-    <Setter Property="IsTabStop" Value="False"/>
-    <Setter Property="Template">
-     <Setter.Value>
-      <ControlTemplate TargetType="ContentControl">
-       <Grid>
-        <Border Background="{TemplateBinding Background}"
-                BorderBrush="{TemplateBinding BorderBrush}"
-                BorderThickness="{TemplateBinding BorderThickness}"
-                CornerRadius="8"
-                IsHitTestVisible="False"/>
-        <ContentPresenter Content="{TemplateBinding Content}"
-                          ContentTemplate="{TemplateBinding ContentTemplate}"
-                          Margin="{TemplateBinding Padding}"
-                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
-       </Grid>
-      </ControlTemplate>
-     </Setter.Value>
-    </Setter>
    </Style>
    <Style x:Key="Section" TargetType="TextBlock">
     <Setter Property="FontSize" Value="17"/>

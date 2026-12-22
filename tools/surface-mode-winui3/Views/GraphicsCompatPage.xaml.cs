@@ -404,7 +404,7 @@ public sealed partial class GraphicsCompatPage : Page
             var card = new Border
             {
                 Padding = new Thickness(12, 10, 12, 10),
-                CornerRadius = new CornerRadius(0),
+                CornerRadius = new CornerRadius(6),
                 BorderThickness = new Thickness(1),
                 BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
                 Background = (Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"],
@@ -795,7 +795,7 @@ public sealed partial class GraphicsCompatPage : Page
     {
         Background = new SolidColorBrush(Windows.UI.Color.FromArgb(36, warning ? (byte)230 : (byte)26,
             warning ? (byte)132 : (byte)150, warning ? (byte)20 : (byte)220)),
-        Padding = new Thickness(8, 3, 8, 3), CornerRadius = new CornerRadius(0),
+        Padding = new Thickness(8, 3, 8, 3), CornerRadius = new CornerRadius(4),
         Child = new TextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap }
     };
 
