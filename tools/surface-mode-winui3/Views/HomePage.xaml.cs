@@ -13,7 +13,7 @@ public sealed partial class HomePage : Page
 {
     readonly App app = App.Instance;
     readonly Pills area, light, posture, ogl;
-    bool updating;
+    bool updating, scrolling, dirtyDevice, dirtyStats;
 
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int vKey);
@@ -72,6 +72,14 @@ public sealed partial class HomePage : Page
         app.DeviceChanged += Update;
         app.StatsChanged += ReadStats;
         app.SettingsChanged += ApplyLang;
+        MainScroll.ViewChanging += (_, _) => scrolling = true;
+        MainScroll.ViewChanged += (_, e) =>
+        {
+            if (e.IsIntermediate) return;
+            scrolling = false;
+            if (dirtyDevice) { dirtyDevice = false; Update(); }
+            if (dirtyStats) { dirtyStats = false; ReadStats(); }
+        };
         ApplyLang();
         Update();
         ReadStats();
@@ -122,38 +130,50 @@ public sealed partial class HomePage : Page
     void RefreshShortcutControls()
     {
         var km = app.KeyMapping;
-        ShortcutEnabled.IsOn = km.Enabled;
-        VolDownBtn.Content = km.VolumeDown.FormatLabel();
-        VolUpBtn.Content = km.VolumeUp.FormatLabel();
-        VolDownBtn.IsEnabled = km.Enabled;
-        VolUpBtn.IsEnabled = km.Enabled;
-        ShortcutStatus.Text = app.ChordDeviceConnected ? "" : Lang.T("需更新 ShengKeys", "Needs ShengKeys 2.3.1+");
+        if (ShortcutEnabled.IsOn != km.Enabled) ShortcutEnabled.IsOn = km.Enabled;
+        string down = km.VolumeDown.FormatLabel();
+        if (!Equals(VolDownBtn.Content, down)) VolDownBtn.Content = down;
+        string up = km.VolumeUp.FormatLabel();
+        if (!Equals(VolUpBtn.Content, up)) VolUpBtn.Content = up;
+        if (VolDownBtn.IsEnabled != km.Enabled) VolDownBtn.IsEnabled = km.Enabled;
+        if (VolUpBtn.IsEnabled != km.Enabled) VolUpBtn.IsEnabled = km.Enabled;
+        string status = app.ChordDeviceConnected ? "" : Lang.T("需更新 ShengKeys", "Needs ShengKeys 2.3.1+");
+        if (ShortcutStatus.Text != status) ShortcutStatus.Text = status;
     }
 
     void ReadStats()
     {
-        if (app.Stats is { } s) LiveStats.Text = $"{s.Cpu}      {s.Ram}      {s.Battery}";
+        if (scrolling) { dirtyStats = true; return; }
+        if (app.Stats is { } s)
+        {
+            string line = $"{s.Cpu}      {s.Ram}      {s.Battery}";
+            if (LiveStats.Text != line) LiveStats.Text = line;
+        }
     }
 
     void Update()
     {
-        ErrorText.Text = app.HardwareError ?? "";
-        ErrorText.Visibility = ErrorText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (scrolling) { dirtyDevice = true; return; }
+        string err = app.HardwareError ?? "";
+        if (ErrorText.Text != err) ErrorText.Text = err;
+        var errVis = err.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (ErrorText.Visibility != errVis) ErrorText.Visibility = errVis;
         if (app.Device is not { } d) return;
         updating = true;
         area.Select(Array.IndexOf(HardwareBackend.AreaPresets, d.Area));
-        Middle.SelectedIndex = d.Middle;
-        Lower.SelectedIndex = d.Lower;
-        HighResponse.IsOn = d.HighResponse;
+        if (Middle.SelectedIndex != d.Middle) Middle.SelectedIndex = d.Middle;
+        if (Lower.SelectedIndex != d.Lower) Lower.SelectedIndex = d.Lower;
+        if (HighResponse.IsOn != d.HighResponse) HighResponse.IsOn = d.HighResponse;
         light.Select(Array.IndexOf(HardwareBackend.BacklightPresets, d.Backlight));
         posture.Select(d.Posture);
-        TouchpadSmooth.IsOn = d.TouchpadSmooth;
-        AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
+        if (TouchpadSmooth.IsOn != d.TouchpadSmooth) TouchpadSmooth.IsOn = d.TouchpadSmooth;
+        if (AutoRotateSwitch.IsOn != app.AutoRotateDesktop) AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
         bool oglFound = !string.IsNullOrEmpty(d.Graphics.AdapterKeyPath);
         ogl.Select(oglFound ? (d.Graphics.IsNativeFreedrenoActive ? 1 : 0) : -1);
         ogl.SetEnabled(0, oglFound && !app.OglBusy);
         ogl.SetEnabled(1, oglFound && d.Graphics.HasNativeFreedreno64 && !app.OglBusy);
-        OglEngine.Opacity = app.OglBusy ? 0.6 : 1.0;
+        double op = app.OglBusy ? 0.6 : 1.0;
+        if (OglEngine.Opacity != op) OglEngine.Opacity = op;
         RefreshShortcutControls();
         updating = false;
     }

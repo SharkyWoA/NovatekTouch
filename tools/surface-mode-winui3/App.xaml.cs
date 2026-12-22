@@ -392,9 +392,13 @@ public partial class App : Application
             bool capture = Config.Enabled || (main.AppWindow.IsVisible && main.CurrentPage == 3);
             bool powerVisible = flyout?.AppWindow.IsVisible == true ||
                 (main.AppWindow.IsVisible && main.CurrentPage == 0) || (capture && Config.ShowPower);
-            Stats = await Task.Run(() => telemetry.Sample(capture, powerVisible));
+            var prev = Stats;
+            var next = await Task.Run(() => telemetry.Sample(capture, powerVisible));
+            Stats = next;
             if (Exiting) return;
-            StatsChanged?.Invoke();
+            if (prev == null || prev.Cpu != next.Cpu || prev.Ram != next.Ram || prev.Battery != next.Battery ||
+                capture || Config.Enabled)
+                StatsChanged?.Invoke();
             if (Config.Enabled) EnsureOverlay();
         }
         finally { samplingNow = false; }
@@ -411,16 +415,21 @@ public partial class App : Application
     {
         if (Exiting || (action == null && queue.CurrentCount == 0)) return;
         await queue.WaitAsync();
+        bool changed = action != null;
         try
         {
             if (Exiting) return;
+            var prevDevice = Device;
+            string prevErr = HardwareError;
             var result = await Task.Run(() => (Error: action?.Invoke(hardware), Device: hardware.Sync()));
             Device = result.Device;
             if (action != null) HardwareError = result.Error;
+            if (action == null)
+                changed = !Equals(prevDevice, result.Device) || prevErr != HardwareError;
         }
-        catch (Exception ex) { HardwareError = ex.Message; }
+        catch (Exception ex) { HardwareError = ex.Message; changed = true; }
         finally { queue.Release(); }
-        if (!Exiting) DeviceChanged?.Invoke();
+        if (!Exiting && changed) DeviceChanged?.Invoke();
     }
 
     internal async Task<string> SwitchOpenGlEngine(bool native)
