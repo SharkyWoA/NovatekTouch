@@ -57,6 +57,32 @@ internal static class Program
     {
         if (args.Length > 0) AttachConsole(uint.MaxValue);
         if (HardwareBackend.RunCli(args) is int result) return result;
+        if (args.Length == 1 && args[0] == "--scroll-bench")
+        {
+            System.IO.File.WriteAllText(@"C:\Users\Public\scroll_bench.txt", "START\r\n");
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Application.Start(_ =>
+            {
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                var app = new App(0);
+                string[] modes = { "plain", "cards", "nocorner", "cardcache", "stackcache", "scrollview" };
+                int idx = 0;
+                void Next()
+                {
+                    if (idx >= modes.Length)
+                    {
+                        System.IO.File.AppendAllText(@"C:\Users\Public\scroll_bench.txt", "DONE\r\n");
+                        Environment.Exit(0);
+                        return;
+                    }
+                    string m = modes[idx++];
+                    _ = new ScrollBenchWindow(m, Next);
+                }
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(Next);
+            });
+            return 0;
+        }
         int request = ParseLaunch(args, out string presetId);
         if (request < 0)
         {
