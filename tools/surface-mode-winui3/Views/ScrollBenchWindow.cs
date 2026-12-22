@@ -66,33 +66,40 @@ internal sealed class ScrollBenchRunner
             foreach (var child in sp2.Children)
                 if (child is Border b) b.CacheMode = new BitmapCache();
         }
-        else if (mode == "nr-all-3k" || mode == "nr-all-1369")
+        else if (mode == "sib-cards-border" || mode == "sib-cards-rect" || mode == "sib-both-border" || mode == "sib-both-2738" || mode == "sib-both-nosbar")
         {
-            ClearRadius(spOrRoot(content), true, true, true, true);
+            ReplaceCardsWithSiblingBg(spOrRoot(content), useRect: mode == "sib-cards-rect");
+            ClearRadius(spOrRoot(content), true, true, true, true, onlyWithChild: true);
+            if (mode == "sib-both-border" || mode == "sib-both-2738" || mode == "sib-both-nosbar")
+                ApplySiblingButtonTemplates(spOrRoot(content));
+        }
+        else if (mode == "nr-all-3k" || mode == "nr-all-1369" || mode == "nr-all-2738")
+        {
+            ClearRadius(spOrRoot(content), true, true, true, true, onlyWithChild: false);
         }
         else if (mode == "nr-border-all")
         {
-            ClearRadius(spOrRoot(content), true, false, false, false);
+            ClearRadius(spOrRoot(content), true, false, false, false, onlyWithChild: false);
         }
         else if (mode == "nr-btn-only")
         {
-            ClearRadius(spOrRoot(content), false, true, false, false);
+            ClearRadius(spOrRoot(content), false, true, false, false, onlyWithChild: false);
         }
         else if (mode == "nr-combo-tog")
         {
-            ClearRadius(spOrRoot(content), false, false, true, false);
+            ClearRadius(spOrRoot(content), false, false, true, false, onlyWithChild: false);
         }
         else if (mode == "nr-keep-cards")
         {
-            ClearRadius(spOrRoot(content), false, true, true, true);
+            ClearRadius(spOrRoot(content), false, true, true, true, onlyWithChild: false);
         }
         else if (mode == "nr-toggleswitch")
         {
-            ClearRadius(spOrRoot(content), false, false, false, true);
+            ClearRadius(spOrRoot(content), false, false, false, true, onlyWithChild: false);
         }
         else if (mode == "sv-noradius" && content is Grid g3 && g3.Children.Count > 0 && g3.Children[0] is StackPanel sp3)
         {
-            ClearRadius(sp3, true, true, true, true);
+            ClearRadius(sp3, true, true, true, true, onlyWithChild: false);
         }
         else if (mode == "sv-noborder" && content is Grid g4 && g4.Children.Count > 0 && g4.Children[0] is StackPanel sp4)
         {
@@ -108,7 +115,7 @@ internal sealed class ScrollBenchRunner
         {
             HorizontalScrollMode = ScrollingScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = mode == "sv-nosbar" ? ScrollingScrollBarVisibility.Hidden : ScrollingScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = (mode == "sv-nosbar" || mode == "sib-both-nosbar") ? ScrollingScrollBarVisibility.Hidden : ScrollingScrollBarVisibility.Auto,
             Content = content,
         };
         body.Content = sv;
@@ -153,15 +160,85 @@ internal sealed class ScrollBenchRunner
     static DependencyObject spOrRoot(UIElement content)
         => content is Grid g && g.Children.Count > 0 ? g.Children[0] : content;
 
-    static void ClearRadius(DependencyObject root, bool borders, bool btns, bool combos, bool toggles)
+    static void ReplaceCardsWithSiblingBg(DependencyObject root, bool useRect)
     {
-        if (root is Border b) { if (borders) b.CornerRadius = new CornerRadius(0); }
+        if (root is not StackPanel sp) return;
+        for (int i = 0; i < sp.Children.Count; i++)
+        {
+            if (sp.Children[i] is not Border b) continue;
+            var inner = b.Child;
+            var bg = b.Background;
+            var bb = b.BorderBrush;
+            var bt = b.BorderThickness;
+            var cr = b.CornerRadius;
+            var pad = b.Padding;
+            b.Child = null;
+            var host = new Grid();
+            if (useRect)
+            {
+                var rect = new Microsoft.UI.Xaml.Shapes.Rectangle
+                {
+                    RadiusX = cr.TopLeft,
+                    RadiusY = cr.TopLeft,
+                    Fill = bg,
+                    Stroke = bb,
+                    StrokeThickness = bt.Top,
+                    IsHitTestVisible = false,
+                };
+                host.Children.Add(rect);
+            }
+            else
+            {
+                var bgBorder = new Border
+                {
+                    Background = bg,
+                    BorderBrush = bb,
+                    BorderThickness = bt,
+                    CornerRadius = cr,
+                    IsHitTestVisible = false,
+                };
+                host.Children.Add(bgBorder);
+            }
+            if (inner is FrameworkElement fe)
+            {
+                fe.Margin = pad;
+                host.Children.Add(fe);
+            }
+            else if (inner != null)
+            {
+                host.Children.Add(inner);
+            }
+            sp.Children[i] = host;
+        }
+    }
+
+    static readonly ControlTemplate SibButtonTemplate = (ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ButtonBase'>" +
+        "<Grid Background='Transparent'>" +
+        "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='4' IsHitTestVisible='False'/>" +
+        "<ContentPresenter Content='{TemplateBinding Content}' ContentTemplate='{TemplateBinding ContentTemplate}' ContentTransitions='{TemplateBinding ContentTransitions}' Padding='{TemplateBinding Padding}' HorizontalContentAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalContentAlignment='{TemplateBinding VerticalContentAlignment}'/>" +
+        "</Grid></ControlTemplate>");
+
+    static void ApplySiblingButtonTemplates(DependencyObject root)
+    {
+        if (root is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase bb)
+        {
+            bb.CornerRadius = new CornerRadius(0);
+            bb.Template = SibButtonTemplate;
+        }
+        int n = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < n; i++) ApplySiblingButtonTemplates(VisualTreeHelper.GetChild(root, i));
+    }
+
+    static void ClearRadius(DependencyObject root, bool borders, bool btns, bool combos, bool toggles, bool onlyWithChild)
+    {
+        if (root is Border b) { if (borders && (!onlyWithChild || b.Child != null)) b.CornerRadius = new CornerRadius(0); }
         else if (root is ComboBox cb) { if (combos) cb.CornerRadius = new CornerRadius(0); }
         else if (root is ToggleSwitch ts) { if (toggles) ts.CornerRadius = new CornerRadius(0); }
         else if (root is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase bb) { if (btns) bb.CornerRadius = new CornerRadius(0); }
         else if (root is Control c) { if (borders && btns && combos && toggles) c.CornerRadius = new CornerRadius(0); }
         int n = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < n; i++) ClearRadius(VisualTreeHelper.GetChild(root, i), borders, btns, combos, toggles);
+        for (int i = 0; i < n; i++) ClearRadius(VisualTreeHelper.GetChild(root, i), borders, btns, combos, toggles, onlyWithChild);
     }
 
     void OnRender(object sender, object e)
