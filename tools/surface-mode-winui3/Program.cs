@@ -69,12 +69,13 @@ internal static class Program
                 var app = new App(0);
                 (string name, int w, int h)[] modes =
                 {
-                    ("main-sv-2200", 2200, 1640),
-                    ("main-sview-2200", 2200, 1640),
-                    ("main-sv-full", 3048, 2032),
-                    ("main-sview-full", 3048, 2032),
-                    ("main-sv-full2", 3048, 2032),
-                    ("main-sview-full2", 3048, 2032),
+                    ("sv-base", 3048, 2032),
+                    ("sv-plain", 3048, 2032),
+                    ("sv-stackcache", 3048, 2032),
+                    ("sv-cardcache", 3048, 2032),
+                    ("sv-noradius", 3048, 2032),
+                    ("sv-noborder", 3048, 2032),
+                    ("sv-nosbar", 3048, 2032),
                 };
                 int idx = 0;
                 void Next()

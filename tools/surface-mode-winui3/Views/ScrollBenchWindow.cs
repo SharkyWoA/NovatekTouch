@@ -39,81 +39,57 @@ internal sealed class ScrollBenchRunner
         var dwms = Process.GetProcessesByName("dwm");
         dwmProc = dwms.Length > 0 ? dwms[0] : null;
 
-        bool useMain = mode.StartsWith("main-", StringComparison.Ordinal);
-        bool useScrollView = mode.Contains("sview", StringComparison.Ordinal);
-        bool stripNav = mode.Contains("nonav", StringComparison.Ordinal);
+        var mw = new MainWindow();
+        win = mw;
+        mw.AppWindow.MoveAndResize(new RectInt32(0, 0, width, height));
+        var root = (Grid)mw.Content;
+        mw.ShowPage(0);
+        var body = (ContentControl)root.FindName("Body");
+        var page = (HomePage)body.Content;
+        var oldSv = (ScrollViewer)page.Content;
+        var content = (UIElement)oldSv.Content;
+        oldSv.Content = null;
 
-        if (useMain)
+        if (mode == "sv-plain")
         {
-            var mw = new MainWindow();
-            win = mw;
-            mw.AppWindow.MoveAndResize(new RectInt32(0, 0, width, height));
-            var root = (Grid)mw.Content;
-            var nav = (NavigationView)root.FindName("Nav");
-            if (stripNav)
-            {
-                root.Children.Remove(nav);
-                var page = new HomePage();
-                if (useScrollView)
-                {
-                    var sv = WrapInScrollView(page);
-                    Grid.SetRow(sv, 1);
-                    root.Children.Add(sv);
-                    getOffset = () => sv.VerticalOffset;
-                }
-                else
-                {
-                    var oldSv = (ScrollViewer)page.Content;
-                    Grid.SetRow(page, 1);
-                    root.Children.Add(page);
-                    getOffset = () => oldSv.VerticalOffset;
-                }
-            }
-            else
-            {
-                mw.ShowPage(0);
-                var body = (ContentControl)root.FindName("Body");
-                var page = (HomePage)body.Content;
-                if (useScrollView)
-                {
-                    var sv = WrapInScrollView(page);
-                    body.Content = sv;
-                    getOffset = () => sv.VerticalOffset;
-                }
-                else
-                {
-                    var oldSv = (ScrollViewer)page.Content;
-                    getOffset = () => oldSv.VerticalOffset;
-                }
-            }
-            mw.Activate();
+            var stack = new StackPanel { Spacing = 14, Padding = new Thickness(26, 20, 26, 36), MaxWidth = 1040 };
+            for (int i = 0; i < 12; i++)
+                stack.Children.Add(new TextBlock { Text = $"Static Section {i} - benchmark line to measure pure ScrollView DComp cost", Height = 140, FontSize = 20 });
+            content = stack;
         }
-        else
+        else if (mode == "sv-stackcache" && content is Grid g && g.Children.Count > 0 && g.Children[0] is StackPanel sp)
         {
-            var w = new Window { Title = "ScrollBench:" + mode };
-            win = w;
-            w.AppWindow.MoveAndResize(new RectInt32(0, 0, width, height));
-            var root = new Grid
-            {
-                RequestedTheme = ElementTheme.Light,
-                Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 243, 243, 243)),
-            };
-            var page = new HomePage();
-            if (useScrollView)
-            {
-                var sv = WrapInScrollView(page);
-                root.Children.Add(sv);
-                getOffset = () => sv.VerticalOffset;
-            }
-            else
-            {
-                var oldSv = (ScrollViewer)page.Content;
-                root.Children.Add(page);
-                getOffset = () => oldSv.VerticalOffset;
-            }
-            w.Content = root;
-            w.Activate();
+            sp.CacheMode = new BitmapCache();
         }
+        else if (mode == "sv-cardcache" && content is Grid g2 && g2.Children.Count > 0 && g2.Children[0] is StackPanel sp2)
+        {
+            foreach (var child in sp2.Children)
+                if (child is Border b) b.CacheMode = new BitmapCache();
+        }
+        else if (mode == "sv-noradius" && content is Grid g3 && g3.Children.Count > 0 && g3.Children[0] is StackPanel sp3)
+        {
+            ClearRadius(sp3);
+        }
+        else if (mode == "sv-noborder" && content is Grid g4 && g4.Children.Count > 0 && g4.Children[0] is StackPanel sp4)
+        {
+            foreach (var child in sp4.Children)
+                if (child is Border b) { b.BorderThickness = new Thickness(0); b.CornerRadius = new CornerRadius(0); }
+        }
+        else if (mode == "sv-noupdate")
+        {
+            // Also cache nothing, just hide vertical scrollbar to isolate scrollbar redraws
+        }
+
+        var sv = new ScrollView
+        {
+            HorizontalScrollMode = ScrollingScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = mode == "sv-nosbar" ? ScrollingScrollBarVisibility.Hidden : ScrollingScrollBarVisibility.Auto,
+            Content = content,
+        };
+        body.Content = sv;
+        getOffset = () => sv.VerticalOffset;
+        mw.Activate();
 
         nint hwnd = Native.Handle(win);
         SetForegroundWindow(hwnd);
@@ -150,18 +126,12 @@ internal sealed class ScrollBenchRunner
         timer.Start();
     }
 
-    static ScrollView WrapInScrollView(HomePage page)
+    static void ClearRadius(DependencyObject root)
     {
-        var oldSv = (ScrollViewer)page.Content;
-        var body = oldSv.Content;
-        oldSv.Content = null;
-        return new ScrollView
-        {
-            HorizontalScrollMode = ScrollingScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollingScrollBarVisibility.Auto,
-            Content = (UIElement)body,
-        };
+        if (root is Border b) b.CornerRadius = new CornerRadius(0);
+        else if (root is Control c) c.CornerRadius = new CornerRadius(0);
+        int n = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < n; i++) ClearRadius(VisualTreeHelper.GetChild(root, i));
     }
 
     void OnRender(object sender, object e)
@@ -204,7 +174,7 @@ internal sealed class ScrollBenchRunner
             double p95 = d[(int)(d.Length * 0.95)];
             double max = d[^1];
             string hitches = string.Join(",", sub.Where(x => x.dt > 14.0).Take(10).Select(x => $"{x.t:F0}:{x.dt:F1}"));
-            line = $"{label,-18} n={d.Length,3} moved={moved,3} maxStep={maxStep:F1} off=[{minOff:F0}..{maxOff:F0}] fps={1000.0 / avg:F1} avg={avg:F2}ms p50={p50:F2} p95={p95:F2} max={max:F2} >10={d.Count(x => x > 10)} >16.7={d.Count(x => x > 16.7)} app={appCpu:F1}% dwm={dwmCpu:F1}% hitches=[{hitches}]";
+            line = $"{label,-16} n={d.Length,3} moved={moved,3} maxStep={maxStep:F1} off=[{minOff:F0}..{maxOff:F0}] fps={1000.0 / avg:F1} avg={avg:F2}ms p50={p50:F2} p95={p95:F2} max={max:F2} >10={d.Count(x => x > 10)} >16.7={d.Count(x => x > 16.7)} app={appCpu:F1}% dwm={dwmCpu:F1}% hitches=[{hitches}]";
         }
         File.AppendAllText(@"C:\Users\Public\scroll_bench.txt", line + "\r\n");
     }
