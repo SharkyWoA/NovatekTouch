@@ -66,9 +66,33 @@ internal sealed class ScrollBenchRunner
             foreach (var child in sp2.Children)
                 if (child is Border b) b.CacheMode = new BitmapCache();
         }
+        else if (mode == "nr-all-3k" || mode == "nr-all-1369")
+        {
+            ClearRadius(spOrRoot(content), true, true, true, true);
+        }
+        else if (mode == "nr-border-all")
+        {
+            ClearRadius(spOrRoot(content), true, false, false, false);
+        }
+        else if (mode == "nr-btn-only")
+        {
+            ClearRadius(spOrRoot(content), false, true, false, false);
+        }
+        else if (mode == "nr-combo-tog")
+        {
+            ClearRadius(spOrRoot(content), false, false, true, false);
+        }
+        else if (mode == "nr-keep-cards")
+        {
+            ClearRadius(spOrRoot(content), false, true, true, true);
+        }
+        else if (mode == "nr-toggleswitch")
+        {
+            ClearRadius(spOrRoot(content), false, false, false, true);
+        }
         else if (mode == "sv-noradius" && content is Grid g3 && g3.Children.Count > 0 && g3.Children[0] is StackPanel sp3)
         {
-            ClearRadius(sp3);
+            ClearRadius(sp3, true, true, true, true);
         }
         else if (mode == "sv-noborder" && content is Grid g4 && g4.Children.Count > 0 && g4.Children[0] is StackPanel sp4)
         {
@@ -126,12 +150,18 @@ internal sealed class ScrollBenchRunner
         timer.Start();
     }
 
-    static void ClearRadius(DependencyObject root)
+    static DependencyObject spOrRoot(UIElement content)
+        => content is Grid g && g.Children.Count > 0 ? g.Children[0] : content;
+
+    static void ClearRadius(DependencyObject root, bool borders, bool btns, bool combos, bool toggles)
     {
-        if (root is Border b) b.CornerRadius = new CornerRadius(0);
-        else if (root is Control c) c.CornerRadius = new CornerRadius(0);
+        if (root is Border b) { if (borders) b.CornerRadius = new CornerRadius(0); }
+        else if (root is ComboBox cb) { if (combos) cb.CornerRadius = new CornerRadius(0); }
+        else if (root is ToggleSwitch ts) { if (toggles) ts.CornerRadius = new CornerRadius(0); }
+        else if (root is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase bb) { if (btns) bb.CornerRadius = new CornerRadius(0); }
+        else if (root is Control c) { if (borders && btns && combos && toggles) c.CornerRadius = new CornerRadius(0); }
         int n = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < n; i++) ClearRadius(VisualTreeHelper.GetChild(root, i));
+        for (int i = 0; i < n; i++) ClearRadius(VisualTreeHelper.GetChild(root, i), borders, btns, combos, toggles);
     }
 
     void OnRender(object sender, object e)
