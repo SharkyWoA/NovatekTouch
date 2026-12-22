@@ -108,6 +108,9 @@ public partial class App : Application
             main?.DispatcherQueue.TryEnqueue(() =>
             {
                 if (Exiting || !autoRotateDesktop) return;
+                // In tablet posture (ConvertibleSlateMode=0), Windows 11's native DispBroker
+                // handles silky-smooth 1-frame rotation and enforces the system Rotation Lock.
+                if (HardwareBackend.IsTabletMode()) return;
                 if (Device is { } d && d.Rotation == rot) return;
                 Change(_ => HardwareBackend.TrySetRotationSmooth(rot, save: false) ? null : HardwareBackend.SetDisplay(rotation: rot));
             });

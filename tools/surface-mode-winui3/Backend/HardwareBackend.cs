@@ -468,6 +468,8 @@ internal sealed class HardwareBackend {
         return GetSystemMetrics(SmConvertibleSlateMode) != 0 ? 1 : 0;
     }
 
+    internal static bool IsTabletMode() => ReadConvertibleSlateMode() == 0;
+
     static void EnsureConvertibilityEnabled() {
         try {
             using (var k = Registry.LocalMachine.OpenSubKey(PriorityControlRegPath, true)) {
@@ -1526,6 +1528,11 @@ internal sealed class HardwareBackend {
                 if (oldRot == targetRot) return true;
                 *(uint*)(path + 40) = targetRot;
 
+                uint baseFlags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | (save ? SDC_SAVE_TO_DATABASE : 0u);
+                // Prefer preserving the existing source mode dimensions without SDC_ALLOW_CHANGES
+                // so WDDM SmoothRotation avoids an extra visibility blank during rotation.
+                if (SetDisplayConfig(paths, (nint)p, modes, (nint)m, baseFlags) == 0) return true;
+
                 uint srcModeIdx = *(uint*)(path + 12); // sourceInfo.modeInfoIdx
                 if (oldRot >= 1 && oldRot <= 4 && (((oldRot - 1) ^ (uint)rotation) & 1u) != 0 &&
                     srcModeIdx != DISPLAYCONFIG_PATH_MODE_IDX_INVALID && srcModeIdx < modes) {
@@ -1538,9 +1545,7 @@ internal sealed class HardwareBackend {
                     }
                 }
 
-                uint flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
-                if (save) flags |= SDC_SAVE_TO_DATABASE;
-                return SetDisplayConfig(paths, (nint)p, modes, (nint)m, flags) == 0;
+                return SetDisplayConfig(paths, (nint)p, modes, (nint)m, baseFlags | SDC_ALLOW_CHANGES) == 0;
             }
         }
         return false;
