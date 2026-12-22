@@ -67,7 +67,17 @@ internal static class Program
                 SynchronizationContext.SetSynchronizationContext(
                     new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
                 var app = new App(0);
-                string[] modes = { "real-scrollviewer", "real-scrollview" };
+                (string name, int w, int h)[] modes =
+                {
+                    ("real-sv-1100", 1100, 820),
+                    ("real-sv-2200", 2200, 1640),
+                    ("real-sv-full", 3048, 2032),
+                    ("real-sview-2200", 2200, 1640),
+                    ("main-nonav-2200", 2200, 1640),
+                    ("main-sv-2200", 2200, 1640),
+                    ("main-sview-2200", 2200, 1640),
+                    ("main-sv-full", 3048, 2032),
+                };
                 int idx = 0;
                 void Next()
                 {
@@ -77,8 +87,8 @@ internal static class Program
                         Environment.Exit(0);
                         return;
                     }
-                    string m = modes[idx++];
-                    ScrollBenchWindow w = new(m, Next);
+                    var m = modes[idx++];
+                    ScrollBenchRunner w = new(m.name, m.w, m.h, Next);
                     GC.KeepAlive(w);
                 }
                 DispatcherQueue.GetForCurrentThread().TryEnqueue(Next);
