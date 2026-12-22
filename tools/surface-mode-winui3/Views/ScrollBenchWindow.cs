@@ -6,6 +6,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
@@ -32,6 +34,77 @@ internal sealed class ScrollBenchRunner
     double lastMs = -1, minOff = double.MaxValue, maxOff = double.MinValue;
     int ticks;
 
+    // 100% visually rounded childless-Border templates (zero CornerRadius on content-bearing presenters!)
+    static readonly ControlTemplate SibToggleTemplate = (ControlTemplate)XamlReader.Load(
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ToggleButton'>" +
+        "<Grid x:Name='RootGrid' Background='Transparent'>" +
+        "<Border x:Name='Bg' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='{TemplateBinding CornerRadius}' IsHitTestVisible='False'/>" +
+        "<ContentPresenter x:Name='ContentPresenter' Content='{TemplateBinding Content}' ContentTemplate='{TemplateBinding ContentTemplate}' ContentTransitions='{TemplateBinding ContentTransitions}' Padding='{TemplateBinding Padding}' HorizontalContentAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalContentAlignment='{TemplateBinding VerticalContentAlignment}' AutomationProperties.AccessibilityView='Raw'/>" +
+        "<VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='CommonStates'>" +
+        "<VisualState x:Name='Normal'/>" +
+        "<VisualState x:Name='PointerOver'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ToggleButtonBackgroundPointerOver}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ToggleButtonBorderBrushPointerOver}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ToggleButtonForegroundPointerOver}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='Pressed'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ToggleButtonBackgroundPressed}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ToggleButtonBorderBrushPressed}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ToggleButtonForegroundPressed}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='Disabled'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ToggleButtonBackgroundDisabled}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ToggleButtonBorderBrushDisabled}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ToggleButtonForegroundDisabled}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='Checked'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ToggleButtonBackgroundChecked}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ToggleButtonBorderBrushChecked}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ToggleButtonForegroundChecked}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='CheckedPointerOver'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ToggleButtonBackgroundCheckedPointerOver}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ToggleButtonBorderBrushCheckedPointerOver}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ToggleButtonForegroundCheckedPointerOver}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='CheckedPressed'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ToggleButtonBackgroundCheckedPressed}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ToggleButtonBorderBrushCheckedPressed}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ToggleButtonForegroundCheckedPressed}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='CheckedDisabled'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ToggleButtonBackgroundCheckedDisabled}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ToggleButtonBorderBrushCheckedDisabled}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ToggleButtonForegroundCheckedDisabled}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "</VisualStateGroup></VisualStateManager.VisualStateGroups>" +
+        "</Grid></ControlTemplate>");
+
+    static readonly ControlTemplate SibButtonTemplate = (ControlTemplate)XamlReader.Load(
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>" +
+        "<Grid x:Name='RootGrid' Background='Transparent'>" +
+        "<Border x:Name='Bg' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='{TemplateBinding CornerRadius}' IsHitTestVisible='False'/>" +
+        "<ContentPresenter x:Name='ContentPresenter' Content='{TemplateBinding Content}' ContentTemplate='{TemplateBinding ContentTemplate}' ContentTransitions='{TemplateBinding ContentTransitions}' Padding='{TemplateBinding Padding}' HorizontalContentAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalContentAlignment='{TemplateBinding VerticalContentAlignment}' AutomationProperties.AccessibilityView='Raw'/>" +
+        "<VisualStateManager.VisualStateGroups><VisualStateGroup x:Name='CommonStates'>" +
+        "<VisualState x:Name='Normal'/>" +
+        "<VisualState x:Name='PointerOver'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ButtonBackgroundPointerOver}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ButtonBorderBrushPointerOver}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ButtonForegroundPointerOver}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='Pressed'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ButtonBackgroundPressed}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ButtonBorderBrushPressed}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ButtonForegroundPressed}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "<VisualState x:Name='Disabled'><VisualState.Setters>" +
+        "<Setter Target='Bg.Background' Value='{ThemeResource ButtonBackgroundDisabled}'/>" +
+        "<Setter Target='Bg.BorderBrush' Value='{ThemeResource ButtonBorderBrushDisabled}'/>" +
+        "<Setter Target='ContentPresenter.Foreground' Value='{ThemeResource ButtonForegroundDisabled}'/>" +
+        "</VisualState.Setters></VisualState>" +
+        "</VisualStateGroup></VisualStateManager.VisualStateGroups>" +
+        "</Grid></ControlTemplate>");
+
     internal ScrollBenchRunner(string mode, int width, int height, Action onDone)
     {
         label = mode;
@@ -50,72 +123,19 @@ internal sealed class ScrollBenchRunner
         var content = (UIElement)oldSv.Content;
         oldSv.Content = null;
 
-        if (mode == "sv-plain")
-        {
-            var stack = new StackPanel { Spacing = 14, Padding = new Thickness(26, 20, 26, 36), MaxWidth = 1040 };
-            for (int i = 0; i < 12; i++)
-                stack.Children.Add(new TextBlock { Text = $"Static Section {i} - benchmark line to measure pure ScrollView DComp cost", Height = 140, FontSize = 20 });
-            content = stack;
-        }
-        else if (mode == "sv-stackcache" && content is Grid g && g.Children.Count > 0 && g.Children[0] is StackPanel sp)
-        {
-            sp.CacheMode = new BitmapCache();
-        }
-        else if (mode == "sv-cardcache" && content is Grid g2 && g2.Children.Count > 0 && g2.Children[0] is StackPanel sp2)
-        {
-            foreach (var child in sp2.Children)
-                if (child is Border b) b.CacheMode = new BitmapCache();
-        }
-        else if (mode == "sib-cards-border" || mode == "sib-cards-rect" || mode == "sib-both-border" || mode == "sib-both-2738" || mode == "sib-both-nosbar")
-        {
-            ReplaceCardsWithSiblingBg(spOrRoot(content), useRect: mode == "sib-cards-rect");
-            ClearRadius(spOrRoot(content), true, true, true, true, onlyWithChild: true);
-            if (mode == "sib-both-border" || mode == "sib-both-2738" || mode == "sib-both-nosbar")
-                ApplySiblingButtonTemplates(spOrRoot(content));
-        }
-        else if (mode == "nr-all-3k" || mode == "nr-all-1369" || mode == "nr-all-2738")
-        {
-            ClearRadius(spOrRoot(content), true, true, true, true, onlyWithChild: false);
-        }
-        else if (mode == "nr-border-all")
-        {
-            ClearRadius(spOrRoot(content), true, false, false, false, onlyWithChild: false);
-        }
-        else if (mode == "nr-btn-only")
-        {
-            ClearRadius(spOrRoot(content), false, true, false, false, onlyWithChild: false);
-        }
-        else if (mode == "nr-combo-tog")
-        {
-            ClearRadius(spOrRoot(content), false, false, true, false, onlyWithChild: false);
-        }
-        else if (mode == "nr-keep-cards")
-        {
-            ClearRadius(spOrRoot(content), false, true, true, true, onlyWithChild: false);
-        }
-        else if (mode == "nr-toggleswitch")
-        {
-            ClearRadius(spOrRoot(content), false, false, false, true, onlyWithChild: false);
-        }
-        else if (mode == "sv-noradius" && content is Grid g3 && g3.Children.Count > 0 && g3.Children[0] is StackPanel sp3)
-        {
-            ClearRadius(sp3, true, true, true, true, onlyWithChild: false);
-        }
-        else if (mode == "sv-noborder" && content is Grid g4 && g4.Children.Count > 0 && g4.Children[0] is StackPanel sp4)
-        {
-            foreach (var child in sp4.Children)
-                if (child is Border b) { b.BorderThickness = new Thickness(0); b.CornerRadius = new CornerRadius(0); }
-        }
-        else if (mode == "sv-noupdate")
-        {
-            // Also cache nothing, just hide vertical scrollbar to isolate scrollbar redraws
-        }
+        var sp = content is Grid g && g.Children.Count > 0 ? g.Children[0] : content;
+        bool sibCard = mode.StartsWith("scard") || mode.StartsWith("sboth") || mode.StartsWith("sall");
+        bool sibBtn = mode.StartsWith("sbtn") || mode.StartsWith("sboth") || mode.StartsWith("sall");
+        bool cacheCards = mode.StartsWith("sall");
+
+        if (sibCard) ReplaceCardsWithSiblingBg(sp, cacheCards);
+        if (sibBtn) ApplySiblingTemplates(sp);
 
         var sv = new ScrollView
         {
             HorizontalScrollMode = ScrollingScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollingScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = (mode == "sv-nosbar" || mode == "sib-both-nosbar") ? ScrollingScrollBarVisibility.Hidden : ScrollingScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollingScrollBarVisibility.Auto,
             Content = content,
         };
         body.Content = sv;
@@ -157,10 +177,7 @@ internal sealed class ScrollBenchRunner
         timer.Start();
     }
 
-    static DependencyObject spOrRoot(UIElement content)
-        => content is Grid g && g.Children.Count > 0 ? g.Children[0] : content;
-
-    static void ReplaceCardsWithSiblingBg(DependencyObject root, bool useRect)
+    static void ReplaceCardsWithSiblingBg(DependencyObject root, bool cache)
     {
         if (root is not StackPanel sp) return;
         for (int i = 0; i < sp.Children.Count; i++)
@@ -174,71 +191,34 @@ internal sealed class ScrollBenchRunner
             var pad = b.Padding;
             b.Child = null;
             var host = new Grid();
-            if (useRect)
+            host.Children.Add(new Border
             {
-                var rect = new Microsoft.UI.Xaml.Shapes.Rectangle
-                {
-                    RadiusX = cr.TopLeft,
-                    RadiusY = cr.TopLeft,
-                    Fill = bg,
-                    Stroke = bb,
-                    StrokeThickness = bt.Top,
-                    IsHitTestVisible = false,
-                };
-                host.Children.Add(rect);
-            }
-            else
-            {
-                var bgBorder = new Border
-                {
-                    Background = bg,
-                    BorderBrush = bb,
-                    BorderThickness = bt,
-                    CornerRadius = cr,
-                    IsHitTestVisible = false,
-                };
-                host.Children.Add(bgBorder);
-            }
+                Background = bg,
+                BorderBrush = bb,
+                BorderThickness = bt,
+                CornerRadius = cr,
+                IsHitTestVisible = false,
+            });
             if (inner is FrameworkElement fe)
             {
-                fe.Margin = pad;
+                // Preserve original Padding + 1 DIP border inset
+                fe.Margin = new Thickness(pad.Left + bt.Left, pad.Top + bt.Top, pad.Right + bt.Right, pad.Bottom + bt.Bottom);
                 host.Children.Add(fe);
             }
-            else if (inner != null)
-            {
-                host.Children.Add(inner);
-            }
+            else if (inner != null) host.Children.Add(inner);
+            if (cache) host.CacheMode = new BitmapCache();
             sp.Children[i] = host;
         }
     }
 
-    static readonly ControlTemplate SibButtonTemplate = (ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
-        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ButtonBase'>" +
-        "<Grid Background='Transparent'>" +
-        "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='4' IsHitTestVisible='False'/>" +
-        "<ContentPresenter Content='{TemplateBinding Content}' ContentTemplate='{TemplateBinding ContentTemplate}' ContentTransitions='{TemplateBinding ContentTransitions}' Padding='{TemplateBinding Padding}' HorizontalContentAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalContentAlignment='{TemplateBinding VerticalContentAlignment}'/>" +
-        "</Grid></ControlTemplate>");
-
-    static void ApplySiblingButtonTemplates(DependencyObject root)
+    static void ApplySiblingTemplates(DependencyObject root)
     {
-        if (root is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase bb)
-        {
-            bb.CornerRadius = new CornerRadius(0);
-            bb.Template = SibButtonTemplate;
-        }
+        if (root is ToggleButton tb)
+            tb.Template = SibToggleTemplate;
+        else if (root is Button btn)
+            btn.Template = SibButtonTemplate;
         int n = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < n; i++) ApplySiblingButtonTemplates(VisualTreeHelper.GetChild(root, i));
-    }
-
-    static void ClearRadius(DependencyObject root, bool borders, bool btns, bool combos, bool toggles, bool onlyWithChild)
-    {
-        if (root is Border b) { if (borders && (!onlyWithChild || b.Child != null)) b.CornerRadius = new CornerRadius(0); }
-        else if (root is ComboBox cb) { if (combos) cb.CornerRadius = new CornerRadius(0); }
-        else if (root is ToggleSwitch ts) { if (toggles) ts.CornerRadius = new CornerRadius(0); }
-        else if (root is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase bb) { if (btns) bb.CornerRadius = new CornerRadius(0); }
-        else if (root is Control c) { if (borders && btns && combos && toggles) c.CornerRadius = new CornerRadius(0); }
-        int n = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < n; i++) ClearRadius(VisualTreeHelper.GetChild(root, i), borders, btns, combos, toggles, onlyWithChild);
+        for (int i = 0; i < n; i++) ApplySiblingTemplates(VisualTreeHelper.GetChild(root, i));
     }
 
     void OnRender(object sender, object e)
@@ -277,11 +257,7 @@ internal sealed class ScrollBenchRunner
         else
         {
             double avg = d.Average();
-            double p50 = d[d.Length / 2];
-            double p95 = d[(int)(d.Length * 0.95)];
-            double max = d[^1];
-            string hitches = string.Join(",", sub.Where(x => x.dt > 14.0).Take(10).Select(x => $"{x.t:F0}:{x.dt:F1}"));
-            line = $"{label,-16} n={d.Length,3} moved={moved,3} maxStep={maxStep:F1} off=[{minOff:F0}..{maxOff:F0}] fps={1000.0 / avg:F1} avg={avg:F2}ms p50={p50:F2} p95={p95:F2} max={max:F2} >10={d.Count(x => x > 10)} >16.7={d.Count(x => x > 16.7)} app={appCpu:F1}% dwm={dwmCpu:F1}% hitches=[{hitches}]";
+            line = $"{label,-16} n={d.Length,3} moved={moved,3} maxStep={maxStep:F1} off=[{minOff:F0}..{maxOff:F0}] fps={1000.0 / avg:F1} app={appCpu:F1}% dwm={dwmCpu:F1}%";
         }
         File.AppendAllText(@"C:\Users\Public\scroll_bench.txt", line + "\r\n");
     }

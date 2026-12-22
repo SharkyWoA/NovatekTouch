@@ -69,14 +69,14 @@ internal static class Program
                 var app = new App(0);
                 (string name, int w, int h)[] modes =
                 {
-                    ("base-2738", 2738, 1834),
-                    ("nr-all-2738", 2738, 1834),
-                    ("sib-both-2738", 2738, 1834),
-                    ("sib-cards-border", 3048, 2032),
-                    ("sib-cards-rect", 3048, 2032),
-                    ("sib-both-border", 3048, 2032),
-                    ("sib-both-nosbar", 3048, 2032),
-                    ("nr-all-3k", 3048, 2032),
+                    ("orig-2200", 2200, 1640),
+                    ("scard-2200", 2200, 1640),
+                    ("sbtn-2200", 2200, 1640),
+                    ("sboth-2200", 2200, 1640),
+                    ("sall-2200", 2200, 1640),
+                    ("orig-2738", 2738, 1834),
+                    ("sboth-2738", 2738, 1834),
+                    ("sall-2738", 2738, 1834),
                 };
                 int idx = 0;
                 void Next()
