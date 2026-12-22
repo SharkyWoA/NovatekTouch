@@ -6,7 +6,7 @@
    <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Spacing="14">
    <TextBlock x:Name="PageTitle" Style="{ThemeResource TitleTextBlockStyle}"/>
    <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed"/>
-   <Border Style="{StaticResource Card}">
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <TextBlock x:Name="DisplaySection" Style="{StaticResource Section}"/>
      <Grid x:Name="Resolution"/>
@@ -19,8 +19,8 @@
      </Grid>
      <Grid x:Name="Output"/>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <TextBlock x:Name="PerfSection" Style="{StaticResource Section}"/>
      <TextBlock x:Name="LiveStats" FontSize="16" TextWrapping="Wrap"/>
@@ -28,8 +28,8 @@
      <TextBlock x:Name="ThermalHeader" FontWeight="SemiBold"/>
      <Grid x:Name="Thermal"/>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <TextBlock x:Name="TouchSection" Style="{StaticResource Section}"/>
      <Grid x:Name="Surface"/>
@@ -45,8 +45,8 @@
       <Button x:Name="PenSettingsBtn" Click="PenSettings"/>
      </StackPanel>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <TextBlock x:Name="KeyboardSection" Style="{StaticResource Section}"/>
      <Grid x:Name="Backlight"/>
@@ -59,14 +59,14 @@
      <Grid x:Name="Posture"/>
      <ToggleSwitch x:Name="TouchpadSmooth"/>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <TextBlock x:Name="OglSection" Style="{StaticResource Section}"/>
      <Grid x:Name="OglEngine"/>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
       <TextBlock x:Name="ShortcutSection" Style="{StaticResource Section}" VerticalAlignment="Center"/>
@@ -82,7 +82,7 @@
       <Button x:Name="VolUpBtn" Grid.Column="1" MinWidth="148" Click="EditVolUp"/>
      </Grid>
     </StackPanel>
-   </Border>
+   </ContentControl>
    </StackPanel>
   </Grid>
  </ScrollView>

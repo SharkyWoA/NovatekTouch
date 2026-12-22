@@ -11,15 +11,15 @@
     <Button Grid.Column="3" x:Name="ResetBtn" VerticalAlignment="Center" Click="Reset"/>
    </Grid>
    <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed"/>
-   <Border Style="{StaticResource Card}">
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="12">
      <Grid x:Name="Presets"/>
      <TextBlock x:Name="CurveSection" Style="{StaticResource Section}"/>
      <Canvas x:Name="Curve" Height="164" Background="Transparent" IsHitTestVisible="False"/>
      <Grid x:Name="Bands"/>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="8">
      <TextBlock x:Name="GainSection" Style="{StaticResource Section}"/>
      <StackPanel Orientation="Horizontal" Spacing="24">
@@ -31,8 +31,8 @@
       <Slider Grid.Column="1" x:Name="PreGain" Minimum="-15" Maximum="6" StepFrequency="0.1"/>
      </Grid>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <TextBlock x:Name="ParamSection" Style="{StaticResource Section}"/>
      <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="12">
@@ -46,8 +46,8 @@
       <NumberBox x:Name="Quality" Grid.Column="2" Minimum="0.25" Maximum="8" SmallChange="0.05" SpinButtonPlacementMode="Inline"/>
      </Grid>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="10">
      <TextBlock x:Name="CustomSection" Style="{StaticResource Section}"/>
      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
@@ -60,7 +60,7 @@
       <Button x:Name="ExportBtn" Click="Export"/>
      </StackPanel>
     </StackPanel>
-   </Border>
+   </ContentControl>
    </StackPanel>
   </Grid>
  </ScrollView>

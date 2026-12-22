@@ -5,7 +5,7 @@
   <Grid Padding="26,20,26,36">
    <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Spacing="14">
    <TextBlock x:Name="PageTitle" Style="{ThemeResource TitleTextBlockStyle}"/>
-   <Border Style="{StaticResource Card}">
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="12">
      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
       <TextBlock x:Name="ShowHudSection" VerticalAlignment="Center" Style="{StaticResource Section}"/>
@@ -17,8 +17,8 @@
       <Slider x:Name="Zoom" Grid.Column="1" Minimum="75" Maximum="175" StepFrequency="5"/>
      </Grid>
     </StackPanel>
-   </Border>
-   <Border Style="{StaticResource Card}">
+   </ContentControl>
+   <ContentControl Style="{StaticResource Card}">
     <StackPanel Spacing="12">
      <TextBlock x:Name="PreviewSection" Style="{StaticResource Section}"/>
      <TextBlock x:Name="Frames" FontWeight="SemiBold" FontSize="21" TextWrapping="Wrap" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
@@ -27,7 +27,7 @@
      </Canvas>
      <TextBlock x:Name="SystemStats" TextWrapping="Wrap"/>
     </StackPanel>
-   </Border>
+   </ContentControl>
    </StackPanel>
   </Grid>
  </ScrollView>
