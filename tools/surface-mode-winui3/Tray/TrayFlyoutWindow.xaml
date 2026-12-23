@@ -43,6 +43,32 @@
                  AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
      </StackPanel>
     </Border>
+    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+            BorderThickness="1" CornerRadius="8" Padding="14,10">
+     <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+       <Grid Width="32" Height="32" VerticalAlignment="Center">
+        <Border x:Name="BypassOffBadge" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+        <Border x:Name="BypassOnBadge" CornerRadius="6" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0"/>
+        <FontIcon x:Name="BypassIconOff" FontFamily="Segoe Fluent Icons" Glyph="&#xE83E;" FontSize="15"
+                  Foreground="{ThemeResource TextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <FontIcon x:Name="BypassIconOn" FontFamily="Segoe Fluent Icons" Glyph="&#xE83E;" FontSize="15" Opacity="0"
+                  Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Grid>
+       <TextBlock x:Name="BypassLabel" Grid.Column="1" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+       <TextBlock x:Name="BypassPercent" Grid.Column="2" MinWidth="36" TextAlignment="Right"
+                  VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+       <ToggleSwitch x:Name="BypassSwitch" Grid.Column="3" MinWidth="0" OnContent="" OffContent=""
+                     Margin="0,-2,-8,-2" VerticalAlignment="Center"/>
+      </Grid>
+      <Slider x:Name="BypassSlider" Minimum="50" Maximum="100" StepFrequency="5" SmallChange="5" LargeChange="10"
+              Value="80" IsThumbToolTipEnabled="False" Margin="0,-2,0,-2"/>
+      <TextBlock x:Name="BypassResult" FontSize="12" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+     </StackPanel>
+    </Border>
     <TextBlock x:Name="RotationHeader" FontWeight="SemiBold"/>
     <Grid x:Name="RotationPills"/>
     <TextBlock x:Name="SurfaceHeader" FontWeight="SemiBold"/>

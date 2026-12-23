@@ -22,6 +22,17 @@ public sealed partial class TrayFlyoutWindow : Window
         Native.Floating(this, false);
         quick = new QuickSettings(null, null, null, null, Surface, Performance, Thermal, true, rotation: RotationPills);
         hud = new HudOptions(Master, Metrics, true);
+        app.BypassChanged += ReadBypass;
+        BypassSwitch.Toggled += (_, _) =>
+        {
+            if (!updatingBypass && !disposed && !app.Exiting) app.SetBypassEnabled(BypassSwitch.IsOn);
+        };
+        BypassSlider.ValueChanged += (_, args) =>
+        {
+            if (updatingBypass || disposed || app.Exiting) return;
+            app.SetBypassThreshold((int)Math.Round(args.NewValue));
+            ReadBypass();
+        };
         app.SettingsChanged += ApplyTheme;
         app.StatsChanged += ReadBattery;
         app.DeviceChanged += ReadError;
@@ -74,6 +85,7 @@ public sealed partial class TrayFlyoutWindow : Window
         if (disposed) return;
         disposed = true;
         allowClose = true;
+        app.BypassChanged -= ReadBypass;
         app.SettingsChanged -= ApplyTheme;
         app.StatsChanged -= ReadBattery;
         app.DeviceChanged -= ReadError;
@@ -85,6 +97,21 @@ public sealed partial class TrayFlyoutWindow : Window
 
     void ReadBattery() => Battery.Text = app.Stats?.Battery ?? "--";
 
+    bool updatingBypass;
+
+    void ReadBypass()
+    {
+        updatingBypass = true;
+        BypassSwitch.IsOn = app.BypassEnabled;
+        BypassOnBadge.Opacity = BypassIconOn.Opacity = app.BypassEnabled ? 1 : 0;
+        BypassIconOff.Opacity = app.BypassEnabled ? 0 : 1;
+        BypassSlider.Value = app.BypassThreshold;
+        BypassPercent.Text = $"{app.BypassThreshold}%";
+        BypassResult.Text = app.BypassFailed ? Lang.T("请求失败，将重试", "Request failed, retrying")
+            : app.BypassRequested ? Lang.T("已请求直供电", "Bypass requested")
+            : Lang.T($"接电且低于 {app.BypassThreshold}% 自动开启", $"Enable below {app.BypassThreshold}% on AC power");
+        updatingBypass = false;
+    }
     void ReadTorch()
     {
         var torch = app.Torch;
@@ -146,6 +173,10 @@ public sealed partial class TrayFlyoutWindow : Window
 
     void ApplyTheme()
     {
+        BypassLabel.Text = Lang.T("自动直供电", "Auto bypass");
+        AutomationProperties.SetName(BypassSwitch, BypassLabel.Text);
+        AutomationProperties.SetName(BypassSlider, Lang.T("开启电量", "Battery threshold"));
+        ReadBypass();
         Root.RequestedTheme = app.Theme;
         ThemeIcon.Glyph = app.Config.IsDark ? "\uE706" : "\uE708";
         TitleText.Text = Lang.T("控制中心", "Control Center");
