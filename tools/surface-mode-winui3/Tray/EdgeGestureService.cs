@@ -70,7 +70,11 @@ internal sealed unsafe class EdgeGestureService : IDisposable
 
     const int OsdWidthDip = 58;
     const int OsdHeightDip = 184;
-    const int BackPillDip = 48;
+    const nuint TimerBackRelease = 5;
+    const int BackReleaseMs = 140;
+    float backPull, releasePull;
+    long releaseStart;
+    int backCenter;
 
     delegate nint WndProc(nint hwnd, uint msg, nint w, nint l);
     delegate bool MonitorEnumProc(nint hMon, nint hdc, nint lprc, nint dwData);
@@ -512,6 +516,7 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         if (hostHwnd != 0)
         {
             KillTimer(hostHwnd, TimerFadeOsd);
+            KillTimer(hostHwnd, TimerBackRelease);
             KillTimer(hostHwnd, TimerRebuild);
             KillTimer(hostHwnd, TimerRearm);
             KillTimer(hostHwnd, TimerPenRearm);
@@ -853,7 +858,7 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         activeStroke.Armed = false;
         rawTopStroke.Live = false;
         if (osdHwnd != 0) ShowWindow(osdHwnd, SW_HIDE);
-        if (backHwnd != 0) ShowWindow(backHwnd, SW_HIDE);
+        HideBackWave();
     }
 
     void NoteTopStart()
@@ -869,7 +874,7 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         if (isFlyoutVisible()) return;
         topOpens++;
         if (osdHwnd != 0) ShowWindow(osdHwnd, SW_HIDE);
-        if (backHwnd != 0) ShowWindow(backHwnd, SW_HIDE);
+        HideBackWave();
         dispatcher.TryEnqueue(() =>
         {
             if (!disposed) onOpenFlyout();
@@ -901,12 +906,11 @@ internal sealed unsafe class EdgeGestureService : IDisposable
             if (config.ShowOsd)
             {
                 if (wasFirst && osdHwnd != 0) ShowWindow(osdHwnd, SW_HIDE);
-                ShowBackPill(y, activeStroke.InwardPx);
+                ShowBackWave(y, activeStroke.InwardPx);
             }
             return;
         }
-        if (!activeStroke.Live && backHwnd != 0)
-            ShowWindow(backHwnd, SW_HIDE);
+        if (!activeStroke.Live) HideBackWave();
 
         if (action != EdgeAction.Brightness && action != EdgeAction.Volume)
             return;
@@ -924,7 +928,13 @@ internal sealed unsafe class EdgeGestureService : IDisposable
 
     void FinishActiveStroke(bool allowFireBack)
     {
-        if (backHwnd != 0) ShowWindow(backHwnd, SW_HIDE);
+        if (!allowFireBack) HideBackWave();
+        else if (releasePull == 0 && backPull > 0 && backHwnd != 0 && IsWindowVisible(backHwnd))
+        {
+            releasePull = backPull;
+            releaseStart = Environment.TickCount64;
+            AnimateBackRelease();
+        }
         bool fire = EdgeGestureMath.CompleteBackStroke(ref activeStroke);
         if (!fire || !allowFireBack) return;
 
@@ -1166,14 +1176,39 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         ShowOverlayRect(osdHwnd, x, y, ow, oh);
     }
 
-    void ShowBackPill(int touchY, int inwardPx)
+    void HideBackWave()
+    {
+        if (hostHwnd != 0 && releasePull > 0) KillTimer(hostHwnd, TimerBackRelease);
+        releasePull = backPull = 0;
+        if (backHwnd != 0 && IsWindowVisible(backHwnd)) ShowWindow(backHwnd, SW_HIDE);
+    }
+
+    void AnimateBackRelease()
+    {
+        if (releasePull <= 0 || backHwnd == 0 || hostHwnd == 0) return;
+        float remaining = 1 - (Environment.TickCount64 - releaseStart) / (float)BackReleaseMs;
+        if (remaining <= 0 || SetTimer(hostHwnd, TimerBackRelease, 15, 0) == 0)
+        {
+            HideBackWave();
+            return;
+        }
+        backPull = releasePull * remaining * remaining;
+        InvalidateRect(backHwnd, 0, false);
+    }
+
+    void ShowBackWave(int touchY, int inwardPx)
     {
         if (backHwnd == 0) return;
-        int sz = EdgeGestureMath.DipToPx(screen, BackPillDip);
-        int offset = Math.Clamp(inwardPx / 2, EdgeGestureMath.DipToPx(screen, 6), EdgeGestureMath.DipToPx(screen, 44));
-        int x = backSide == EdgeSide.Left ? originX + offset : originX + screen.Width - sz - offset;
-        int y = originY + Math.Clamp(touchY - sz / 2, 0, Math.Max(0, screen.Height - sz));
-        ShowOverlayRect(backHwnd, x, y, sz, sz);
+        if (inwardPx <= 0) { HideBackWave(); return; }
+        int w = EdgeGestureMath.DipToPx(screen, 48);
+        int h = Math.Min(screen.Height, EdgeGestureMath.DipToPx(screen, 156));
+        int top = Math.Clamp(touchY - h / 2, 0, screen.Height - h);
+        backCenter = Math.Clamp(touchY - top, h / 5, h - h / 5);
+        float threshold = Math.Max(1, EdgeGestureMath.DipToPx(screen, config.BackDistanceDip));
+        // Progressively resist overdrag. The actual navigation threshold stays in EdgeGestureMath.
+        backPull = 1 - MathF.Exp(-1.65f * inwardPx / threshold);
+        int x = backSide == EdgeSide.Left ? 0 : screen.Width - w;
+        ShowOverlayRect(backHwnd, originX + x, originY + top, w, h);
     }
 
     static uint Rgb(int r, int g, int b) => (uint)(r | (g << 8) | (b << 16));
@@ -1271,12 +1306,13 @@ internal sealed unsafe class EdgeGestureService : IDisposable
             previous = SelectObject(dc, bmp);
             if (previous == 0) return;
             new Span<uint>((void*)bits, w * h).Fill(Exterior);
-            if (hwnd == backHwnd) DrawBackPill(dc, w, h);
+            if (hwnd == backHwnd) DrawBackWave(dc, (uint*)bits, w, h);
             else DrawOsd(dc, w, h);
             GdiFlush();
             ResolveOverlay((uint*)bits, w, h);
             POINT origin = default;
-            uint blend = (1u << 24) | (236u << 16); // AC_SRC_ALPHA, original opacity
+            uint opacity = hwnd == backHwnd ? (uint)(Math.Min(1f, backPull * 3) * (backArmed ? 232 : 196)) : 236u;
+            uint blend = (1u << 24) | (opacity << 16); // AC_SRC_ALPHA
             UpdateLayeredWindow(hwnd, 0, 0, ref size, dc, ref origin, 0, ref blend, 2);
         }
         finally
@@ -1352,23 +1388,38 @@ internal sealed unsafe class EdgeGestureService : IDisposable
     static uint CardFill(bool dark) => dark ? Rgb(44, 44, 44) : Rgb(250, 250, 250);
     static uint CardStroke(bool dark) => dark ? Rgb(68, 68, 68) : Rgb(222, 222, 222);
 
-    void DrawBackPill(nint memDc, int w, int h)
+    void DrawBackWave(nint dc, uint* pixels, int w, int h)
     {
-        bool dark = isDarkTheme();
-        uint bg = backArmed ? overlayAccent : CardFill(dark);
-        uint fg = backArmed
-            ? (dark ? Rgb(16, 16, 16) : Rgb(255, 255, 255))
-            : (dark ? Rgb(242, 242, 242) : Rgb(32, 32, 32));
-        nint brush = CreateSolidBrush(bg);
-        nint pen = CreatePen(0, Samples, backArmed ? bg : CardStroke(dark));
-        nint oldBrush = SelectObject(memDc, brush);
-        nint oldPen = SelectObject(memDc, pen);
-        RoundRect(memDc, 0, 0, w, h, Dip(16), Dip(16));
-        SelectObject(memDc, oldBrush);
-        SelectObject(memDc, oldPen);
-        DeleteObject(brush);
-        DeleteObject(pen);
-        DrawGlyph(memDc, "\uE72B", fg, 20, w, h);
+        bool left = backSide == EdgeSide.Left;
+        int center = backCenter * Samples;
+        float depth = (w - Samples) * backPull;
+        float reach = h * (0.29f + 0.21f * backPull);
+        // A smooth taper meets the edge tangentially at both ends.
+        for (int y = 0; y < h; y++)
+        {
+            float distance = y + 0.5f - center;
+            float radius = Math.Min(reach, distance < 0 ? center : h - center);
+            float u = Math.Abs(distance) / radius;
+            if (u >= 1) continue;
+            float t = 1 - u * u;
+            int span = (int)(depth * t * t * t + 0.5f);
+            new Span<uint>(pixels + y * w + (left ? 0 : w - span), span).Fill(0x202124);
+        }
+
+        float reveal = Math.Clamp((backPull - 0.35f) / 0.4f, 0, 1);
+        if (reveal <= 0) return;
+        int size = Dip(backArmed ? 16 : 14);
+        int cx = (int)(depth * 0.54f);
+        if (!left) cx = w - cx;
+        int shade = (int)(32 + (backArmed ? 223 : 175) * reveal);
+        nint font = CreateFontW(-size, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe Fluent Icons");
+        nint old = SelectObject(dc, font);
+        SetBkMode(dc, 1);
+        SetTextColor(dc, Rgb(shade, shade, shade));
+        RECT rect = new() { Left = cx - size, Right = cx + size, Top = center - size, Bottom = center + size };
+        DrawTextW(dc, left ? "\uE76B" : "\uE76C", 1, ref rect, 0x25);
+        SelectObject(dc, old);
+        DeleteObject(font);
     }
 
     nint WindowProc(nint hwnd, uint msg, nint w, nint l)
@@ -1398,7 +1449,8 @@ internal sealed unsafe class EdgeGestureService : IDisposable
                     break;
                 case WM_TIMER:
                     KillTimer(hostHwnd, (nuint)w);
-                    if ((nuint)w == TimerFadeOsd)
+                    if ((nuint)w == TimerBackRelease) AnimateBackRelease();
+                    else if ((nuint)w == TimerFadeOsd)
                     {
                         if (osdHwnd != 0) ShowWindow(osdHwnd, SW_HIDE);
                     }
@@ -1452,7 +1504,8 @@ internal sealed unsafe class EdgeGestureService : IDisposable
                 return 0;
             case WM_POINTERCAPTURECHANGED:
             case WM_CANCELMODE:
-                if (msg == WM_CANCELMODE || (uint)(w & 0xFFFF) == activeStroke.ContactId)
+                // Capture loss after pointer-up must not interrupt the release animation.
+                if (msg == WM_CANCELMODE || (activeStroke.Live && (uint)(w & 0xFFFF) == activeStroke.ContactId))
                     FinishActiveStroke(false);
                 return 0;
         }
