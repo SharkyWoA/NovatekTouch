@@ -34,6 +34,17 @@ internal sealed class BatteryRateReader
         return end > 0 ? new string(names, 0, end) : null;
     }
 
+    internal static bool RequestChargeMode(bool bypass)
+    {
+        const uint SetChargeMode = 0x0029a400;
+        string device = FindPath();
+        if (device == null) return false;
+        using var file = CreateFileW(device, 0x40000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        byte[] mode = BitConverter.GetBytes(bypass ? 1u : 0u);
+        return !file.IsInvalid && DeviceIoControl(file, SetChargeMode, mode, mode.Length,
+            Array.Empty<byte>(), 0, out _, IntPtr.Zero);
+    }
+
     internal static (int Rate, bool Charging)? Decode(ReadOnlySpan<byte> status)
     {
         if (status.Length != 16) return null;
