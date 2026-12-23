@@ -13,7 +13,8 @@ public sealed partial class HomePage : Page
 {
     readonly App app = App.Instance;
     readonly Pills area, light, posture, ogl;
-    bool updating;
+    bool updating, scrolling, dirtyDevice, dirtyStats;
+    string[] lastPenLabels;
 
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int vKey);
@@ -27,7 +28,7 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
-        new QuickSettings(Resolution, RefreshRate, Scaling, Output, Surface, Performance, Thermal, false, OutputHint, RotationPills);
+        new QuickSettings(Resolution, RefreshRate, Scaling, Output, Surface, Performance, Thermal, false, OutputHint);
         area = new(Area, HardwareBackend.AreaPresets.Select(p => p + "%").ToArray(), i =>
             app.Change(_ => { HardwareBackend.SaveAreaPct(HardwareBackend.AreaPresets[i]); return null; }));
         light = new(Backlight, HardwareBackend.BacklightPresets.Select(p => p + "%").ToArray(),
@@ -58,11 +59,6 @@ public sealed partial class HomePage : Page
             bool on = TouchpadSmooth.IsOn;
             app.Change(h => h.SetTouchpadSmooth(on));
         };
-        AutoRotateSwitch.Toggled += (_, _) =>
-        {
-            if (updating) return;
-            app.SetAutoRotateDesktop(AutoRotateSwitch.IsOn);
-        };
         ShortcutEnabled.Toggled += (_, _) =>
         {
             if (updating) return;
@@ -72,6 +68,17 @@ public sealed partial class HomePage : Page
         app.DeviceChanged += Update;
         app.StatsChanged += ReadStats;
         app.SettingsChanged += ApplyLang;
+        MainScroll.StateChanged += (s, _) =>
+        {
+            if (s.State != ScrollingInteractionState.Idle)
+            {
+                scrolling = true;
+                return;
+            }
+            scrolling = false;
+            if (dirtyDevice) { dirtyDevice = false; Update(); }
+            if (dirtyStats) { dirtyStats = false; ReadStats(); }
+        };
         ApplyLang();
         Update();
         ReadStats();
@@ -84,9 +91,6 @@ public sealed partial class HomePage : Page
         DisplaySection.Text = Lang.T("显示", "Display");
         ScalingHeader.Text = Lang.T("画面填充", "Scaling");
         OutputHeader.Text = Lang.T("外接显示器", "External Display");
-        RotationHeader.Text = Lang.T("旋转方向", "Rotation");
-        AutoRotateSwitch.OnContent = AutoRotateSwitch.OffContent = Lang.T("自动旋转", "Auto-Rotate");
-        AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
         PerfSection.Text = Lang.T("性能", "Performance");
         ThermalHeader.Text = Lang.T("温控", "Thermal");
         TouchSection.Text = Lang.T("触控与手写笔", "Touch & Pen");
@@ -97,10 +101,14 @@ public sealed partial class HomePage : Page
         int midIdx = app.Device?.Middle ?? Middle.SelectedIndex;
         int lowIdx = app.Device?.Lower ?? Lower.SelectedIndex;
         var penLabels = Enumerable.Range(0, 4).Select(HardwareBackend.PenActionLabel).ToArray();
-        Middle.ItemsSource = penLabels;
-        Lower.ItemsSource = penLabels;
-        if (midIdx >= 0) Middle.SelectedIndex = midIdx;
-        if (lowIdx >= 0) Lower.SelectedIndex = lowIdx;
+        if (lastPenLabels == null || !lastPenLabels.SequenceEqual(penLabels))
+        {
+            lastPenLabels = penLabels;
+            Middle.ItemsSource = penLabels;
+            Lower.ItemsSource = penLabels;
+        }
+        if (midIdx >= 0 && Middle.SelectedIndex != midIdx) Middle.SelectedIndex = midIdx;
+        if (lowIdx >= 0 && Lower.SelectedIndex != lowIdx) Lower.SelectedIndex = lowIdx;
         PairBtn.Content = Lang.T("配对触控笔", "Pair Pen");
         PenSettingsBtn.Content = Lang.T("笔设置", "Pen Settings");
         KeyboardSection.Text = Lang.T("键盘与形态", "Keyboard & Posture");
@@ -122,38 +130,49 @@ public sealed partial class HomePage : Page
     void RefreshShortcutControls()
     {
         var km = app.KeyMapping;
-        ShortcutEnabled.IsOn = km.Enabled;
-        VolDownBtn.Content = km.VolumeDown.FormatLabel();
-        VolUpBtn.Content = km.VolumeUp.FormatLabel();
-        VolDownBtn.IsEnabled = km.Enabled;
-        VolUpBtn.IsEnabled = km.Enabled;
-        ShortcutStatus.Text = app.ChordDeviceConnected ? "" : Lang.T("需更新 ShengKeys", "Needs ShengKeys 2.3.1+");
+        if (ShortcutEnabled.IsOn != km.Enabled) ShortcutEnabled.IsOn = km.Enabled;
+        string down = km.VolumeDown.FormatLabel();
+        if (!Equals(VolDownBtn.Content, down)) VolDownBtn.Content = down;
+        string up = km.VolumeUp.FormatLabel();
+        if (!Equals(VolUpBtn.Content, up)) VolUpBtn.Content = up;
+        if (VolDownBtn.IsEnabled != km.Enabled) VolDownBtn.IsEnabled = km.Enabled;
+        if (VolUpBtn.IsEnabled != km.Enabled) VolUpBtn.IsEnabled = km.Enabled;
+        string status = app.ChordDeviceConnected ? "" : Lang.T("需更新 ShengKeys", "Needs ShengKeys 2.3.1+");
+        if (ShortcutStatus.Text != status) ShortcutStatus.Text = status;
     }
 
     void ReadStats()
     {
-        if (app.Stats is { } s) LiveStats.Text = $"{s.Cpu}      {s.Ram}      {s.Battery}";
+        if (scrolling) { dirtyStats = true; return; }
+        if (app.Stats is { } s)
+        {
+            string line = $"{s.Cpu}      {s.Ram}      {s.Battery}";
+            if (LiveStats.Text != line) LiveStats.Text = line;
+        }
     }
 
     void Update()
     {
-        ErrorText.Text = app.HardwareError ?? "";
-        ErrorText.Visibility = ErrorText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (scrolling) { dirtyDevice = true; return; }
+        string err = app.HardwareError ?? "";
+        if (ErrorText.Text != err) ErrorText.Text = err;
+        var errVis = err.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (ErrorText.Visibility != errVis) ErrorText.Visibility = errVis;
         if (app.Device is not { } d) return;
         updating = true;
         area.Select(Array.IndexOf(HardwareBackend.AreaPresets, d.Area));
-        Middle.SelectedIndex = d.Middle;
-        Lower.SelectedIndex = d.Lower;
-        HighResponse.IsOn = d.HighResponse;
+        if (Middle.SelectedIndex != d.Middle) Middle.SelectedIndex = d.Middle;
+        if (Lower.SelectedIndex != d.Lower) Lower.SelectedIndex = d.Lower;
+        if (HighResponse.IsOn != d.HighResponse) HighResponse.IsOn = d.HighResponse;
         light.Select(Array.IndexOf(HardwareBackend.BacklightPresets, d.Backlight));
         posture.Select(d.Posture);
-        TouchpadSmooth.IsOn = d.TouchpadSmooth;
-        AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
+        if (TouchpadSmooth.IsOn != d.TouchpadSmooth) TouchpadSmooth.IsOn = d.TouchpadSmooth;
         bool oglFound = !string.IsNullOrEmpty(d.Graphics.AdapterKeyPath);
         ogl.Select(oglFound ? (d.Graphics.IsNativeFreedrenoActive ? 1 : 0) : -1);
         ogl.SetEnabled(0, oglFound && !app.OglBusy);
         ogl.SetEnabled(1, oglFound && d.Graphics.HasNativeFreedreno64 && !app.OglBusy);
-        OglEngine.Opacity = app.OglBusy ? 0.6 : 1.0;
+        double op = app.OglBusy ? 0.6 : 1.0;
+        if (OglEngine.Opacity != op) OglEngine.Opacity = op;
         RefreshShortcutControls();
         updating = false;
     }

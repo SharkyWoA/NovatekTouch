@@ -12,7 +12,7 @@ public sealed partial class TrayFlyoutWindow : Window
     readonly QuickSettings quick;
     readonly HudOptions hud;
     readonly double createdScale;
-    bool allowClose, disposed, updatingTorch, updatingAutoRotate;
+    bool allowClose, disposed, updatingTorch;
     internal long LastDeactivatedTick { get; private set; }
 
     public TrayFlyoutWindow(double scale = 0)
@@ -39,11 +39,6 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             if (!updatingTorch && !disposed && !app.Exiting)
                 _ = app.Torch.SetLevelAsync((int)Math.Round(args.NewValue));
-        };
-        AutoRotateSwitch.Toggled += (_, _) =>
-        {
-            if (!updatingAutoRotate && !disposed && !app.Exiting)
-                app.SetAutoRotateDesktop(AutoRotateSwitch.IsOn);
         };
         Activated += (_, args) =>
         {
@@ -163,10 +158,6 @@ public sealed partial class TrayFlyoutWindow : Window
         AutomationProperties.SetName(TorchSlider, Lang.T("手电筒亮度", "Flashlight brightness"));
         ReadTorch();
         RotationHeader.Text = Lang.T("旋转方向", "Rotation");
-        updatingAutoRotate = true;
-        AutoRotateSwitch.OnContent = AutoRotateSwitch.OffContent = Lang.T("自动旋转", "Auto-Rotate");
-        AutoRotateSwitch.IsOn = app.AutoRotateDesktop;
-        updatingAutoRotate = false;
         SurfaceHeader.Text = Lang.T("触控模式", "Touch Mode");
         PerfHeader.Text = Lang.T("性能", "Performance");
         ThermalHeader.Text = Lang.T("温控", "Thermal");

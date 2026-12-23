@@ -63,14 +63,16 @@ internal sealed class Pills
         selected = index;
         for (int i = 0; i < buttons.Length; i++)
         {
-            buttons[i].IsChecked = i == index;
-            checks[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+            bool on = i == index;
+            if (buttons[i].IsChecked != on) buttons[i].IsChecked = on;
+            var vis = on ? Visibility.Visible : Visibility.Collapsed;
+            if (checks[i].Visibility != vis) checks[i].Visibility = vis;
         }
     }
 
     internal void SetEnabled(int index, bool enabled)
     {
-        if (index >= 0 && index < buttons.Length)
+        if (index >= 0 && index < buttons.Length && buttons[index].IsEnabled != enabled)
             buttons[index].IsEnabled = enabled;
     }
 }
@@ -113,10 +115,7 @@ internal sealed class QuickSettings : IDisposable
         if (output != null)
             topology = new(output, Outputs, i => app.Change(_ => HardwareBackend.SetDisplay(topology: i)));
         if (rotation != null)
-            this.rotation = new(rotation, Rotations, i => {
-                if (app.AutoRotateDesktop) app.SetAutoRotateDesktop(false);
-                app.Change(_ => HardwareBackend.SetDisplay(rotation: i));
-            });
+            this.rotation = new(rotation, Rotations, i => app.Change(_ => HardwareBackend.SetDisplay(rotation: i)));
         surfaces = new(surface, SurfaceNames, i => app.Change(_ => {
             HardwareBackend.SaveMode(i);
             return null;
@@ -149,8 +148,10 @@ internal sealed class QuickSettings : IDisposable
     {
         if (outputHint == null) return;
         bool hasExt = App.Instance.Device?.HasExternalDisplay ?? false;
-        outputHint.Text = Lang.T("仅在插入外接显示器时可用", "Requires external display");
-        outputHint.Visibility = hasExt ? Visibility.Collapsed : Visibility.Visible;
+        string text = Lang.T("仅在插入外接显示器时可用", "Requires external display");
+        if (outputHint.Text != text) outputHint.Text = text;
+        var vis = hasExt ? Visibility.Collapsed : Visibility.Visible;
+        if (outputHint.Visibility != vis) outputHint.Visibility = vis;
     }
 
     void Update()
