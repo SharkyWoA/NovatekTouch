@@ -241,8 +241,6 @@ internal sealed unsafe class EdgeGestureService : IDisposable
     [DllImport("gdi32.dll")] static extern nint CreateSolidBrush(uint color);
     [DllImport("gdi32.dll")] static extern nint CreatePen(int style, int width, uint color);
     [DllImport("gdi32.dll")] static extern bool RoundRect(nint hdc, int l, int t, int r, int b, int rw, int rh);
-    [DllImport("gdi32.dll")] static extern bool MoveToEx(nint hdc, int x, int y, nint prev);
-    [DllImport("gdi32.dll")] static extern bool LineTo(nint hdc, int x, int y);
     [DllImport("gdi32.dll")] static extern int SetBkMode(nint hdc, int mode);
     [DllImport("gdi32.dll")] static extern uint SetTextColor(nint hdc, uint color);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
@@ -1150,6 +1148,7 @@ internal sealed unsafe class EdgeGestureService : IDisposable
     void ShowOverlayRect(nint hwnd, int x, int y, int w, int h)
     {
         if (hwnd == 0) return;
+        if (!IsWindowVisible(hwnd) || accentDark != isDarkTheme()) RefreshAccent(isDarkTheme());
         SetWindowPos(hwnd, new nint(-1), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(hwnd, 0, false);
     }
@@ -1179,7 +1178,42 @@ internal sealed unsafe class EdgeGestureService : IDisposable
 
     static uint Rgb(int r, int g, int b) => (uint)(r | (g << 8) | (b << 16));
 
+    const uint Exterior = 0x00ff00fe;
     const int Samples = 3;
+    uint overlayAccent;
+    bool accentDark;
+
+    void RefreshAccent(bool dark)
+    {
+        try
+        {
+            var settings = new Windows.UI.ViewManagement.UISettings();
+            var color = settings.GetColorValue(dark
+                ? Windows.UI.ViewManagement.UIColorType.AccentLight2
+                : Windows.UI.ViewManagement.UIColorType.AccentDark1);
+            overlayAccent = Rgb(color.R, color.G, color.B);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            overlayAccent = dark ? Rgb(96, 205, 255) : Rgb(0, 103, 192);
+        }
+        accentDark = dark;
+    }
+
+    int Dip(int value) => EdgeGestureMath.DipToPx(screen, value) * Samples;
+
+    void DrawGlyph(nint dc, string glyph, uint color, int size, int width, int height)
+    {
+        nint font = CreateFontW(-Dip(size), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe Fluent Icons");
+        nint old = SelectObject(dc, font);
+        SetBkMode(dc, 1);
+        SetTextColor(dc, color);
+        RECT rect = new() { Right = width, Bottom = height };
+        DrawTextW(dc, glyph, glyph.Length, ref rect, 0x25);
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+
     [DllImport("gdi32.dll")] static extern nint CreateDIBSection(nint dc, int* info, uint usage, out nint bits, nint section, uint offset);
     [DllImport("gdi32.dll")] static extern bool GdiFlush();
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(nint hwnd, nint dst, nint position,
@@ -1187,7 +1221,7 @@ internal sealed unsafe class EdgeGestureService : IDisposable
 
     // Compact into the top-left of the same top-down DIB. Each output pixel
     // precedes all unread samples. GDI leaves alpha undefined, so reserve
-    // cleared RGB black for the exterior (all theme brushes are non-black).
+    // a background key so black accent pixels remain opaque.
     static void ResolveOverlay(uint* pixels, int stride, int height)
     {
         const int count = Samples * Samples;
@@ -1203,7 +1237,8 @@ internal sealed unsafe class EdgeGestureService : IDisposable
                     for (int i = 0; i < Samples; i++)
                     {
                         uint rgb = row[i] & 0xffffff;
-                        if (rgb != 0) alpha += 255;
+                        if (rgb == Exterior) continue;
+                        alpha += 255;
                         r += rgb >> 16;
                         g += (rgb >> 8) & 255;
                         b += rgb & 255;
@@ -1235,7 +1270,7 @@ internal sealed unsafe class EdgeGestureService : IDisposable
             if (bmp == 0 || bits == 0) return;
             previous = SelectObject(dc, bmp);
             if (previous == 0) return;
-            new Span<uint>((void*)bits, w * h).Clear();
+            new Span<uint>((void*)bits, w * h).Fill(Exterior);
             if (hwnd == backHwnd) DrawBackPill(dc, w, h);
             else DrawOsd(dc, w, h);
             GdiFlush();
@@ -1256,27 +1291,25 @@ internal sealed unsafe class EdgeGestureService : IDisposable
     void DrawOsd(nint memDc, int w, int h)
     {
         bool dark = isDarkTheme();
-        uint bg = dark ? Rgb(30, 32, 36) : Rgb(246, 248, 252);
-        uint border = dark ? Rgb(68, 74, 84) : Rgb(206, 214, 224);
-        uint trackBg = dark ? Rgb(56, 62, 72) : Rgb(220, 226, 234);
-        uint accent = osdChannel == EdgeAction.Brightness
-            ? (dark ? Rgb(250, 198, 72) : Rgb(224, 152, 20))
-            : (dark ? Rgb(76, 194, 255) : Rgb(0, 120, 212));
-        uint textCol = dark ? Rgb(240, 244, 248) : Rgb(24, 28, 34);
+        uint bg = CardFill(dark);
+        uint border = CardStroke(dark);
+        uint trackBg = dark ? Rgb(84, 84, 84) : Rgb(210, 210, 210);
+        uint accent = overlayAccent;
+        uint textCol = dark ? Rgb(220, 220, 220) : Rgb(58, 58, 58);
 
         nint bgBrush = CreateSolidBrush(bg);
         nint borderPen = CreatePen(0, Samples, border);
         nint oldBrush = SelectObject(memDc, bgBrush);
         nint oldPen = SelectObject(memDc, borderPen);
-        int rad = EdgeGestureMath.DipToPx(screen, 26) * Samples;
+        int rad = Dip(16);
         RoundRect(memDc, 0, 0, w, h, rad, rad);
 
         int ch = osdChannel == EdgeAction.Brightness ? 0 : 1;
         int pct = EdgeGestureMath.FixedToPercent(levelFixed[ch], osdChannel);
 
-        int padX = w / 3;
-        int trackTop = h / 5;
-        int trackBot = h - h / 4;
+        int padX = (w - Dip(10)) / 2;
+        int trackTop = Dip(46);
+        int trackBot = h - Dip(36);
         int trackH = Math.Max(4, trackBot - trackTop);
         int trackRad = Math.Max(4, w - 2 * padX);
 
@@ -1296,14 +1329,12 @@ internal sealed unsafe class EdgeGestureService : IDisposable
             DeleteObject(accBrush);
         }
 
-        SetBkMode(memDc, 1);
+        string icon = osdChannel == EdgeAction.Brightness ? "\uE706"
+            : pct == 0 ? "\uE74F" : pct < 34 ? "\uE993" : pct < 67 ? "\uE994" : "\uE995";
+        DrawGlyph(memDc, icon, accent, 18, w, trackTop);
         SetTextColor(memDc, textCol);
-        int fontH = -Math.Max(11, EdgeGestureMath.DipToPx(screen, 12)) * Samples;
-        nint font = CreateFontW(fontH, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI");
+        nint font = CreateFontW(-Dip(13), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI");
         nint oldFont = SelectObject(memDc, font);
-        RECT topRc = new() { Left = 0, Top = 4 * Samples, Right = w, Bottom = trackTop };
-        string label = osdChannel == EdgeAction.Brightness ? Lang.T("亮", "BRT") : Lang.T("音", "VOL");
-        DrawTextW(memDc, label, label.Length, ref topRc, 0x25); // DT_CENTER|DT_VCENTER|DT_SINGLELINE
         RECT botRc = new() { Left = 0, Top = trackBot, Right = w, Bottom = h - 4 * Samples };
         string valText = $"{pct}%";
         DrawTextW(memDc, valText, valText.Length, ref botRc, 0x25);
@@ -1318,38 +1349,26 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         DeleteObject(borderPen);
     }
 
+    static uint CardFill(bool dark) => dark ? Rgb(44, 44, 44) : Rgb(250, 250, 250);
+    static uint CardStroke(bool dark) => dark ? Rgb(68, 68, 68) : Rgb(222, 222, 222);
+
     void DrawBackPill(nint memDc, int w, int h)
     {
         bool dark = isDarkTheme();
-        uint bg = backArmed
-            ? (dark ? Rgb(76, 194, 255) : Rgb(0, 120, 212))
-            : (dark ? Rgb(42, 46, 52) : Rgb(238, 242, 248));
+        uint bg = backArmed ? overlayAccent : CardFill(dark);
         uint fg = backArmed
-            ? (dark ? Rgb(16, 20, 24) : Rgb(255, 255, 255))
-            : (dark ? Rgb(210, 216, 224) : Rgb(48, 56, 66));
-
-        nint bgBrush = CreateSolidBrush(bg);
-        nint nullPen = CreatePen(5, 0, 0);
-        nint oldBrush = SelectObject(memDc, bgBrush);
-        nint oldPen = SelectObject(memDc, nullPen);
-        RoundRect(memDc, 0, 0, w, h, w, h);
-
-        int penW = Math.Max(2, EdgeGestureMath.DipToPx(screen, 2)) * Samples;
-        nint arrowPen = CreatePen(0, penW, fg);
-        SelectObject(memDc, arrowPen);
-        int cx = w / 2;
-        int cy = h / 2;
-        int arm = w / 5;
-        // Left-pointing chevron indicates Back from either screen edge.
-        MoveToEx(memDc, cx + arm / 2, cy - arm, 0);
-        LineTo(memDc, cx - arm / 2, cy);
-        LineTo(memDc, cx + arm / 2, cy + arm);
-
+            ? (dark ? Rgb(16, 16, 16) : Rgb(255, 255, 255))
+            : (dark ? Rgb(242, 242, 242) : Rgb(32, 32, 32));
+        nint brush = CreateSolidBrush(bg);
+        nint pen = CreatePen(0, Samples, backArmed ? bg : CardStroke(dark));
+        nint oldBrush = SelectObject(memDc, brush);
+        nint oldPen = SelectObject(memDc, pen);
+        RoundRect(memDc, 0, 0, w, h, Dip(16), Dip(16));
         SelectObject(memDc, oldBrush);
         SelectObject(memDc, oldPen);
-        DeleteObject(arrowPen);
-        DeleteObject(bgBrush);
-        DeleteObject(nullPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+        DrawGlyph(memDc, "\uE72B", fg, 20, w, h);
     }
 
     nint WindowProc(nint hwnd, uint msg, nint w, nint l)
