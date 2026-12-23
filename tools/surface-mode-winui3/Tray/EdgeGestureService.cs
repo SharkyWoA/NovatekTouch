@@ -233,13 +233,9 @@ internal sealed unsafe class EdgeGestureService : IDisposable
     [DllImport("user32.dll")] static extern nint BeginPaint(nint hwnd, out PAINTSTRUCT ps);
     [DllImport("user32.dll")] static extern bool EndPaint(nint hwnd, ref PAINTSTRUCT ps);
     [DllImport("user32.dll")] static extern bool GetClientRect(nint hwnd, out RECT rc);
-    [DllImport("user32.dll")] static extern int SetWindowRgn(nint hwnd, nint rgn, bool redraw);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int DrawTextW(nint hdc, string text, int count, ref RECT rc, uint format);
-    [DllImport("gdi32.dll")] static extern nint CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint hdc);
-    [DllImport("gdi32.dll")] static extern nint CreateCompatibleBitmap(nint hdc, int w, int h);
     [DllImport("gdi32.dll")] static extern nint SelectObject(nint hdc, nint obj);
-    [DllImport("gdi32.dll")] static extern bool BitBlt(nint dst, int dx, int dy, int w, int h, nint src, int sx, int sy, uint rop);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(nint hdc);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] static extern nint CreateSolidBrush(uint color);
@@ -473,7 +469,8 @@ internal sealed unsafe class EdgeGestureService : IDisposable
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | extraEx,
             ClassName, title, WS_POPUP, 0, 0, 1, 1, 0, 0, inst, 0);
         if (h == 0) return 0;
-        SetLayeredWindowAttributes(h, 0, alpha, LWA_ALPHA);
+        // UpdateLayeredWindow cannot follow SetLayeredWindowAttributes on the same HWND.
+        if (extraEx == 0) SetLayeredWindowAttributes(h, 0, alpha, LWA_ALPHA);
         return h;
     }
 
@@ -487,8 +484,8 @@ internal sealed unsafe class EdgeGestureService : IDisposable
                 WS_POPUP, 0, 0, 1, 1, 0, 0, GetModuleHandleW(null), 0);
             for (int i = 0; i < 3; i++)
                 edgeHwnds[i] = CreatePopup(0, 1, $"ShengEdgeStrip{i}");
-            osdHwnd = CreatePopup(WS_EX_TRANSPARENT, 236, "ShengEdgeOsd");
-            backHwnd = CreatePopup(WS_EX_TRANSPARENT, 236, "ShengEdgeBack");
+            osdHwnd = CreatePopup(WS_EX_TRANSPARENT, 0, "ShengEdgeOsd");
+            backHwnd = CreatePopup(WS_EX_TRANSPARENT, 0, "ShengEdgeBack");
         }
         if (fgHook == 0)
         {
@@ -1150,15 +1147,9 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         }
     }
 
-    void ShowOverlayRect(nint hwnd, int x, int y, int w, int h, int radius)
+    void ShowOverlayRect(nint hwnd, int x, int y, int w, int h)
     {
         if (hwnd == 0) return;
-        nint rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius, radius);
-        if (rgn != 0)
-        {
-            if (SetWindowRgn(hwnd, rgn, false) == 0)
-                DeleteObject(rgn);
-        }
         SetWindowPos(hwnd, new nint(-1), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(hwnd, 0, false);
     }
@@ -1173,7 +1164,7 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         int pad = EdgeGestureMath.DipToPx(screen, 32);
         int x = lastOsdSide == EdgeSide.Left ? originX + pad : originX + screen.Width - pad - ow;
         int y = originY + (screen.Height - oh) / 2;
-        ShowOverlayRect(osdHwnd, x, y, ow, oh, EdgeGestureMath.DipToPx(screen, 28));
+        ShowOverlayRect(osdHwnd, x, y, ow, oh);
     }
 
     void ShowBackPill(int touchY, int inwardPx)
@@ -1183,160 +1174,182 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         int offset = Math.Clamp(inwardPx / 2, EdgeGestureMath.DipToPx(screen, 6), EdgeGestureMath.DipToPx(screen, 44));
         int x = backSide == EdgeSide.Left ? originX + offset : originX + screen.Width - sz - offset;
         int y = originY + Math.Clamp(touchY - sz / 2, 0, Math.Max(0, screen.Height - sz));
-        ShowOverlayRect(backHwnd, x, y, sz, sz, sz);
+        ShowOverlayRect(backHwnd, x, y, sz, sz);
     }
 
     static uint Rgb(int r, int g, int b) => (uint)(r | (g << 8) | (b << 16));
 
-    void PaintOsd(nint hwnd)
+    const int Samples = 3;
+    [DllImport("gdi32.dll")] static extern nint CreateDIBSection(nint dc, int* info, uint usage, out nint bits, nint section, uint offset);
+    [DllImport("gdi32.dll")] static extern bool GdiFlush();
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(nint hwnd, nint dst, nint position,
+        ref POINT size, nint src, ref POINT origin, uint key, ref uint blend, uint flags);
+
+    // Compact into the top-left of the same top-down DIB. Each output pixel
+    // precedes all unread samples. GDI leaves alpha undefined, so reserve
+    // cleared RGB black for the exterior (all theme brushes are non-black).
+    static void ResolveOverlay(uint* pixels, int stride, int height)
+    {
+        const int count = Samples * Samples;
+        for (int y = 0; y < height; y += Samples)
+        {
+            uint* dst = pixels + y / Samples * stride;
+            for (int x = 0; x < stride; x += Samples)
+            {
+                uint r = 0, g = 0, b = 0, alpha = 0;
+                for (int j = 0; j < Samples; j++)
+                {
+                    uint* row = pixels + (y + j) * stride + x;
+                    for (int i = 0; i < Samples; i++)
+                    {
+                        uint rgb = row[i] & 0xffffff;
+                        if (rgb != 0) alpha += 255;
+                        r += rgb >> 16;
+                        g += (rgb >> 8) & 255;
+                        b += rgb & 255;
+                    }
+                }
+                // Average over the full footprint for premultiplied BGRA.
+                *dst++ = ((alpha + count / 2) / count << 24) | ((r + count / 2) / count << 16)
+                    | ((g + count / 2) / count << 8) | ((b + count / 2) / count);
+            }
+        }
+    }
+
+    void PaintOverlay(nint hwnd)
     {
         nint hdc = BeginPaint(hwnd, out var ps);
         if (hdc == 0) return;
+        nint dc = 0, bmp = 0, previous = 0;
         try
         {
-            GetClientRect(hwnd, out RECT rc);
-            int w = Math.Max(1, rc.Right - rc.Left);
-            int h = Math.Max(1, rc.Bottom - rc.Top);
-            nint memDc = CreateCompatibleDC(hdc);
-            nint bmp = CreateCompatibleBitmap(hdc, w, h);
-            nint oldBmp = SelectObject(memDc, bmp);
-            try
-            {
-                bool dark = isDarkTheme();
-                uint bg = dark ? Rgb(30, 32, 36) : Rgb(246, 248, 252);
-                uint border = dark ? Rgb(68, 74, 84) : Rgb(206, 214, 224);
-                uint trackBg = dark ? Rgb(56, 62, 72) : Rgb(220, 226, 234);
-                uint accent = osdChannel == EdgeAction.Brightness
-                    ? (dark ? Rgb(250, 198, 72) : Rgb(224, 152, 20))
-                    : (dark ? Rgb(76, 194, 255) : Rgb(0, 120, 212));
-                uint textCol = dark ? Rgb(240, 244, 248) : Rgb(24, 28, 34);
-
-                nint bgBrush = CreateSolidBrush(bg);
-                nint borderPen = CreatePen(0, 1, border);
-                nint oldBrush = SelectObject(memDc, bgBrush);
-                nint oldPen = SelectObject(memDc, borderPen);
-                int rad = EdgeGestureMath.DipToPx(screen, 26);
-                RoundRect(memDc, 0, 0, w, h, rad, rad);
-
-                int ch = osdChannel == EdgeAction.Brightness ? 0 : 1;
-                int pct = EdgeGestureMath.FixedToPercent(levelFixed[ch], osdChannel);
-
-                int padX = w / 3;
-                int trackTop = h / 5;
-                int trackBot = h - h / 4;
-                int trackH = Math.Max(4, trackBot - trackTop);
-                int trackRad = Math.Max(4, w - 2 * padX);
-
-                nint trkBrush = CreateSolidBrush(trackBg);
-                nint nullPen = CreatePen(5, 0, 0);
-                SelectObject(memDc, trkBrush);
-                SelectObject(memDc, nullPen);
-                RoundRect(memDc, padX, trackTop, w - padX, trackBot, trackRad, trackRad);
-
-                int fillH = Math.Clamp(trackH * pct / 100, 0, trackH);
-                if (fillH > 0)
-                {
-                    nint accBrush = CreateSolidBrush(accent);
-                    SelectObject(memDc, accBrush);
-                    RoundRect(memDc, padX, trackBot - fillH, w - padX, trackBot, trackRad, trackRad);
-                    SelectObject(memDc, trkBrush);
-                    DeleteObject(accBrush);
-                }
-
-                SetBkMode(memDc, 1);
-                SetTextColor(memDc, textCol);
-                int fontH = -Math.Max(11, EdgeGestureMath.DipToPx(screen, 12));
-                nint font = CreateFontW(fontH, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-                nint oldFont = SelectObject(memDc, font);
-                RECT topRc = new() { Left = 0, Top = 4, Right = w, Bottom = trackTop };
-                string label = osdChannel == EdgeAction.Brightness ? Lang.T("亮", "BRT") : Lang.T("音", "VOL");
-                DrawTextW(memDc, label, label.Length, ref topRc, 0x25); // DT_CENTER|DT_VCENTER|DT_SINGLELINE
-                RECT botRc = new() { Left = 0, Top = trackBot, Right = w, Bottom = h - 4 };
-                string valText = $"{pct}%";
-                DrawTextW(memDc, valText, valText.Length, ref botRc, 0x25);
-
-                SelectObject(memDc, oldFont);
-                SelectObject(memDc, oldBrush);
-                SelectObject(memDc, oldPen);
-                DeleteObject(font);
-                DeleteObject(trkBrush);
-                DeleteObject(nullPen);
-                DeleteObject(bgBrush);
-                DeleteObject(borderPen);
-
-                BitBlt(hdc, 0, 0, w, h, memDc, 0, 0, 0x00CC0020u);
-            }
-            finally
-            {
-                SelectObject(memDc, oldBmp);
-                DeleteObject(bmp);
-                DeleteDC(memDc);
-            }
+            if (!GetClientRect(hwnd, out RECT rc)) return;
+            POINT size = new() { X = rc.Right, Y = rc.Bottom };
+            if (size.X <= 0 || size.Y <= 0 || size.X > 1024 || size.Y > 2048) return;
+            int w = size.X * Samples, h = size.Y * Samples;
+            dc = CreateCompatibleDC(hdc);
+            if (dc == 0) return;
+            // BITMAPINFOHEADER, top-down 32-bit BI_RGB, one plane.
+            int* info = stackalloc int[10] { 40, w, -h, (32 << 16) | 1, 0, 0, 0, 0, 0, 0 };
+            bmp = CreateDIBSection(dc, info, 0, out var bits, 0, 0);
+            if (bmp == 0 || bits == 0) return;
+            previous = SelectObject(dc, bmp);
+            if (previous == 0) return;
+            new Span<uint>((void*)bits, w * h).Clear();
+            if (hwnd == backHwnd) DrawBackPill(dc, w, h);
+            else DrawOsd(dc, w, h);
+            GdiFlush();
+            ResolveOverlay((uint*)bits, w, h);
+            POINT origin = default;
+            uint blend = (1u << 24) | (236u << 16); // AC_SRC_ALPHA, original opacity
+            UpdateLayeredWindow(hwnd, 0, 0, ref size, dc, ref origin, 0, ref blend, 2);
         }
         finally
         {
+            if (previous != 0) SelectObject(dc, previous);
+            if (bmp != 0) DeleteObject(bmp);
+            if (dc != 0) DeleteDC(dc);
             EndPaint(hwnd, ref ps);
         }
     }
 
-    void PaintBackPill(nint hwnd)
+    void DrawOsd(nint memDc, int w, int h)
     {
-        nint hdc = BeginPaint(hwnd, out var ps);
-        if (hdc == 0) return;
-        try
+        bool dark = isDarkTheme();
+        uint bg = dark ? Rgb(30, 32, 36) : Rgb(246, 248, 252);
+        uint border = dark ? Rgb(68, 74, 84) : Rgb(206, 214, 224);
+        uint trackBg = dark ? Rgb(56, 62, 72) : Rgb(220, 226, 234);
+        uint accent = osdChannel == EdgeAction.Brightness
+            ? (dark ? Rgb(250, 198, 72) : Rgb(224, 152, 20))
+            : (dark ? Rgb(76, 194, 255) : Rgb(0, 120, 212));
+        uint textCol = dark ? Rgb(240, 244, 248) : Rgb(24, 28, 34);
+
+        nint bgBrush = CreateSolidBrush(bg);
+        nint borderPen = CreatePen(0, Samples, border);
+        nint oldBrush = SelectObject(memDc, bgBrush);
+        nint oldPen = SelectObject(memDc, borderPen);
+        int rad = EdgeGestureMath.DipToPx(screen, 26) * Samples;
+        RoundRect(memDc, 0, 0, w, h, rad, rad);
+
+        int ch = osdChannel == EdgeAction.Brightness ? 0 : 1;
+        int pct = EdgeGestureMath.FixedToPercent(levelFixed[ch], osdChannel);
+
+        int padX = w / 3;
+        int trackTop = h / 5;
+        int trackBot = h - h / 4;
+        int trackH = Math.Max(4, trackBot - trackTop);
+        int trackRad = Math.Max(4, w - 2 * padX);
+
+        nint trkBrush = CreateSolidBrush(trackBg);
+        nint nullPen = CreatePen(5, 0, 0);
+        SelectObject(memDc, trkBrush);
+        SelectObject(memDc, nullPen);
+        RoundRect(memDc, padX, trackTop, w - padX, trackBot, trackRad, trackRad);
+
+        int fillH = Math.Clamp(trackH * pct / 100, 0, trackH);
+        if (fillH > 0)
         {
-            GetClientRect(hwnd, out RECT rc);
-            int w = Math.Max(1, rc.Right - rc.Left);
-            int h = Math.Max(1, rc.Bottom - rc.Top);
-            nint memDc = CreateCompatibleDC(hdc);
-            nint bmp = CreateCompatibleBitmap(hdc, w, h);
-            nint oldBmp = SelectObject(memDc, bmp);
-            try
-            {
-                bool dark = isDarkTheme();
-                uint bg = backArmed
-                    ? (dark ? Rgb(76, 194, 255) : Rgb(0, 120, 212))
-                    : (dark ? Rgb(42, 46, 52) : Rgb(238, 242, 248));
-                uint fg = backArmed
-                    ? (dark ? Rgb(16, 20, 24) : Rgb(255, 255, 255))
-                    : (dark ? Rgb(210, 216, 224) : Rgb(48, 56, 66));
-
-                nint bgBrush = CreateSolidBrush(bg);
-                nint nullPen = CreatePen(5, 0, 0);
-                nint oldBrush = SelectObject(memDc, bgBrush);
-                nint oldPen = SelectObject(memDc, nullPen);
-                RoundRect(memDc, 0, 0, w, h, w, h);
-
-                int penW = Math.Max(2, EdgeGestureMath.DipToPx(screen, 2));
-                nint arrowPen = CreatePen(0, penW, fg);
-                SelectObject(memDc, arrowPen);
-                int cx = w / 2;
-                int cy = h / 2;
-                int arm = w / 5;
-                // Left-pointing chevron indicates Back from either screen edge.
-                MoveToEx(memDc, cx + arm / 2, cy - arm, 0);
-                LineTo(memDc, cx - arm / 2, cy);
-                LineTo(memDc, cx + arm / 2, cy + arm);
-
-                SelectObject(memDc, oldBrush);
-                SelectObject(memDc, oldPen);
-                DeleteObject(arrowPen);
-                DeleteObject(bgBrush);
-                DeleteObject(nullPen);
-
-                BitBlt(hdc, 0, 0, w, h, memDc, 0, 0, 0x00CC0020u);
-            }
-            finally
-            {
-                SelectObject(memDc, oldBmp);
-                DeleteObject(bmp);
-                DeleteDC(memDc);
-            }
+            nint accBrush = CreateSolidBrush(accent);
+            SelectObject(memDc, accBrush);
+            RoundRect(memDc, padX, trackBot - fillH, w - padX, trackBot, trackRad, trackRad);
+            SelectObject(memDc, trkBrush);
+            DeleteObject(accBrush);
         }
-        finally
-        {
-            EndPaint(hwnd, ref ps);
-        }
+
+        SetBkMode(memDc, 1);
+        SetTextColor(memDc, textCol);
+        int fontH = -Math.Max(11, EdgeGestureMath.DipToPx(screen, 12)) * Samples;
+        nint font = CreateFontW(fontH, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI");
+        nint oldFont = SelectObject(memDc, font);
+        RECT topRc = new() { Left = 0, Top = 4 * Samples, Right = w, Bottom = trackTop };
+        string label = osdChannel == EdgeAction.Brightness ? Lang.T("亮", "BRT") : Lang.T("音", "VOL");
+        DrawTextW(memDc, label, label.Length, ref topRc, 0x25); // DT_CENTER|DT_VCENTER|DT_SINGLELINE
+        RECT botRc = new() { Left = 0, Top = trackBot, Right = w, Bottom = h - 4 * Samples };
+        string valText = $"{pct}%";
+        DrawTextW(memDc, valText, valText.Length, ref botRc, 0x25);
+
+        SelectObject(memDc, oldFont);
+        SelectObject(memDc, oldBrush);
+        SelectObject(memDc, oldPen);
+        DeleteObject(font);
+        DeleteObject(trkBrush);
+        DeleteObject(nullPen);
+        DeleteObject(bgBrush);
+        DeleteObject(borderPen);
+    }
+
+    void DrawBackPill(nint memDc, int w, int h)
+    {
+        bool dark = isDarkTheme();
+        uint bg = backArmed
+            ? (dark ? Rgb(76, 194, 255) : Rgb(0, 120, 212))
+            : (dark ? Rgb(42, 46, 52) : Rgb(238, 242, 248));
+        uint fg = backArmed
+            ? (dark ? Rgb(16, 20, 24) : Rgb(255, 255, 255))
+            : (dark ? Rgb(210, 216, 224) : Rgb(48, 56, 66));
+
+        nint bgBrush = CreateSolidBrush(bg);
+        nint nullPen = CreatePen(5, 0, 0);
+        nint oldBrush = SelectObject(memDc, bgBrush);
+        nint oldPen = SelectObject(memDc, nullPen);
+        RoundRect(memDc, 0, 0, w, h, w, h);
+
+        int penW = Math.Max(2, EdgeGestureMath.DipToPx(screen, 2)) * Samples;
+        nint arrowPen = CreatePen(0, penW, fg);
+        SelectObject(memDc, arrowPen);
+        int cx = w / 2;
+        int cy = h / 2;
+        int arm = w / 5;
+        // Left-pointing chevron indicates Back from either screen edge.
+        MoveToEx(memDc, cx + arm / 2, cy - arm, 0);
+        LineTo(memDc, cx - arm / 2, cy);
+        LineTo(memDc, cx + arm / 2, cy + arm);
+
+        SelectObject(memDc, oldBrush);
+        SelectObject(memDc, oldPen);
+        DeleteObject(arrowPen);
+        DeleteObject(bgBrush);
+        DeleteObject(nullPen);
     }
 
     nint WindowProc(nint hwnd, uint msg, nint w, nint l)
@@ -1395,14 +1408,14 @@ internal sealed unsafe class EdgeGestureService : IDisposable
         if (hwnd == osdHwnd)
         {
             if (msg == WM_ERASEBKGND) return 1;
-            if (msg == WM_PAINT) { PaintOsd(hwnd); return 0; }
+            if (msg == WM_PAINT) { PaintOverlay(hwnd); return 0; }
             return DefWindowProcW(hwnd, msg, w, l);
         }
 
         if (hwnd == backHwnd)
         {
             if (msg == WM_ERASEBKGND) return 1;
-            if (msg == WM_PAINT) { PaintBackPill(hwnd); return 0; }
+            if (msg == WM_PAINT) { PaintOverlay(hwnd); return 0; }
             return DefWindowProcW(hwnd, msg, w, l);
         }
 
