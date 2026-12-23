@@ -38,6 +38,7 @@ Size(typeof(TelemetryBackend), "MODULEENTRY32W", 1080);
 Size(typeof(ShengControlCenter.Win32GameDisplayController), "DEVMODEW", 220);
 Size(typeof(ShengControlCenter.Win32GameDisplayController), "SYSTEM_POWER_STATUS", 12);
 Size(typeof(ShengControlCenter.Win32GameProcessProvider), "PROCESSENTRY32W", 568);
+Size(typeof(ShengControlCenter.EdgeHardwareController), "NativeVariant", 24);
 
 // BATTERY_STATUS has a signed milliwatt rate even on AC. Reject truncated
 // and unavailable samples so callers can use the system battery state.
@@ -137,6 +138,7 @@ km.VolumeUp.ScanCode = 0;
 Check(km.EnabledMask == 2, "disabled scancode mask");
 await TorchChecks.Run(Check);
 GameDisplayChecks.Run(Check);
+EdgeGestureChecks.Run(Check);
 
 string dir = Directory.CreateTempSubdirectory("sheng-check").FullName;
 try

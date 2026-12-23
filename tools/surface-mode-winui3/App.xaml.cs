@@ -24,6 +24,7 @@ public partial class App : Application
     readonly int initialRequest;
     readonly string initialPresetId;
     internal GameDisplayService GameDisplay { get; private set; }
+    internal EdgeGestureService EdgeGestures { get; private set; }
     TrayIconService tray;
     TrayFlyoutWindow flyout;
     FpsHudWindow overlay;
@@ -90,6 +91,13 @@ public partial class App : Application
     {
         main = new MainWindow();
         GameDisplay = new GameDisplayService(Refresh);
+        EdgeGestures = new EdgeGestureService(
+            onOpenFlyout: () => ShowFlyout(anchorTopCenter: true),
+            onDismissFlyout: () => flyout?.AppWindow.Hide(),
+            isFlyoutVisible: () => flyout?.AppWindow.IsVisible == true,
+            isDarkTheme: () => Config.IsDark,
+            isGamePresetActive: () => GameDisplay?.IsPresetActive == true);
+        GameDisplay.StateChanged += () => EdgeGestures?.NotifyGamePresetStateChanged();
         tray = new TrayIconService(Launch, ToggleFlyout, Refresh, OnDisplayChanged, ExitApp,
             powerChanged: () => GameDisplay?.OnPowerBroadcast(),
             launchPreset: id => _ = HandleLaunchPresetAsync(id));
@@ -171,7 +179,7 @@ public partial class App : Application
         ShowFlyout();
     }
 
-    void ShowFlyout()
+    void ShowFlyout(bool anchorTopCenter = false)
     {
         if (Exiting) return;
         var (_, scale) = Native.WorkArea();
@@ -181,7 +189,7 @@ public partial class App : Application
             flyout = null;
         }
         flyout ??= new TrayFlyoutWindow(scale);
-        flyout.ShowPanel();
+        flyout.ShowPanel(anchorTopCenter);
         Sample();
         Refresh();
     }
@@ -220,6 +228,7 @@ public partial class App : Application
         }
         if (main != null && main.AppWindow.IsVisible)
             main.EnsureInWorkArea();
+        EdgeGestures?.OnDisplayOrThemeChanged();
     }
 
     void EnsureOverlay()
@@ -351,6 +360,7 @@ public partial class App : Application
         if (saveUi) SaveUiSettings();
         Config.Save();
         SettingsChanged?.Invoke();
+        EdgeGestures?.OnDisplayOrThemeChanged();
         if (Config.Enabled) EnsureOverlay();
         else overlay?.AppWindow.Hide();
     }
@@ -449,6 +459,7 @@ public partial class App : Application
         // off. If HID is unresponsive the driver still expires its own lease.
         await Task.WhenAny(Torch.StopAsync(), Task.Delay(2000));
         telemetry.Stop();
+        EdgeGestures?.Dispose();
         GameDisplay?.Dispose();
         keyRemap?.Dispose();
         tray.Dispose();
