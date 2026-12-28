@@ -831,6 +831,13 @@ static VOID NvtSyncEmitMode(NVT_DEV_EXT *ext) {
     LONG desired_mode = __atomic_load_n(&ext->desired_emit_mode, __ATOMIC_ACQUIRE);
     if (desired_mode != ext->active_emit_mode) {
         NvtReleaseAllContacts(ext);
+        /* While SUPPRESSED (display off) NvtReadFrame drops frames before
+         * nvt_touch_process, so the delta baseline is frozen. Rebuild it
+         * when reporting resumes instead of firing stale phantom contacts. */
+        if (ext->active_emit_mode == NVT_EMIT_SUPPRESSED &&
+            desired_mode != NVT_EMIT_SUPPRESSED && ext->core) {
+            nvt_touch_reset(ext->core);
+        }
         ext->active_emit_mode = desired_mode;
         NvtLogModeTransition(desired_mode);
     }
@@ -1622,6 +1629,9 @@ static VOID NvtProcessPending(NVT_DEV_EXT *ext) {
             ext->chip.pen_scan = NVT_PEN_UNKNOWN;
             ext->pen_scan_retry_after = 0;
             nvt_recover_chip(ext, "NvtResume");
+            /* Resume after D3: rebuild the touch baseline (the chip may have
+             * kept scanning with display off; NvtReadFrame skipped processing). */
+            nvt_touch_reset(ext->core);
         }
     }
     if (__atomic_exchange_n(&ext->wd_pending, 0, __ATOMIC_ACQ_REL) != 0) {
